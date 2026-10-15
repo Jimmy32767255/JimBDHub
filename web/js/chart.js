@@ -664,6 +664,7 @@ function chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour = 
   }
   container.innerHTML = '';
   clearYAxisOverlays(wrap);
+  clearChartEmpty(wrap);
   const rect = wrap.getBoundingClientRect();
   const wrapStyle = getComputedStyle(wrap);
   const padTop = parseFloat(wrapStyle.paddingTop) || 0;
@@ -778,12 +779,31 @@ function createCrosshair(container, colors, base) {
   return { group, vLine, hLine };
 }
 
-function showChartEmpty(container, colors, msg) {
-  const empty = createSVGElement('text', {
-    x: '50%', y: '50%', 'text-anchor': 'middle', fill: colors.textMuted, 'font-size': '14'
+// 图表空态提示：做成覆盖层挂在滚动容器上，随横向滚动反向位移，
+// 使其始终居中显示在可视区域内，而不会跟着 SVG 内容滚出视野。
+function clearChartEmpty(wrap) {
+  wrap.querySelectorAll('.chart-empty-overlay').forEach(el => {
+    if (el._scrollHandler) wrap.removeEventListener('scroll', el._scrollHandler);
+    el.remove();
   });
-  empty.textContent = msg;
-  container.appendChild(empty);
+}
+
+function showChartEmpty(container, colors, msg) {
+  const wrap = container.parentElement;
+  clearChartEmpty(wrap);
+  const overlay = document.createElement('div');
+  overlay.className = 'chart-empty-overlay';
+  overlay.textContent = msg;
+  overlay.style.color = colors.textMuted;
+  wrap.appendChild(overlay);
+  // 绝对定位子元素会随滚动容器内容一起移动，需要用 scrollLeft 反向抵消，
+  // 才能让覆盖层固定在可视区域内居中。
+  const update = () => {
+    overlay.style.transform = `translateX(${wrap.scrollLeft}px)`;
+  };
+  update();
+  overlay._scrollHandler = update;
+  wrap.addEventListener('scroll', update);
 }
 
 // 将 tooltip 固定定位到图表可视区附近（visibleX/Y 为 wrap 内可见逻辑偏移）

@@ -531,6 +531,21 @@ textarea::placeholder {
   stroke-width: 3px;
   stroke-linejoin: round;
 }
+/* 图表空态提示覆盖层：固定在滚动容器可视区域中央，不随横向滚动移出视野 */
+.chart-empty-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: 14px;
+  color: var(--theme-surface-text-muted);
+  z-index: 4;
+}
 .chart-wrap.scroll-lock {
   overflow-x: hidden !important;
   touch-action: pan-y;
