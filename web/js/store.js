@@ -4,7 +4,8 @@ import { needsUpgrade, runUpgrade, CURRENT_DB_VERSION } from './dbUpgrade.js';
 import {
   ensureMedBoards,
   applyBoardDelta,
-  sumBoards
+  sumBoards,
+  normalizeBoxSerials
 } from './medInventory.js';
 
 const KEYS = {
@@ -277,6 +278,8 @@ function migrateMed(m) {
   };
   // v3：补齐每板/瓶剩余明细（保持 sum(boards)=remainingPills）
   ensureMedBoards(out);
+  // v4：补齐每盒序列号（长度与盒数对齐，仅手动录入）
+  normalizeBoxSerials(out);
   return out;
 }
 
@@ -772,6 +775,7 @@ export const store = {
   addMed(med) {
     const m = { ...med, id: generateId() };
     ensureMedBoards(m);
+    normalizeBoxSerials(m);
     m.remainingPills = sumBoards(m.boards);
     this.data.meds.push(m);
     this.persist();
@@ -791,6 +795,7 @@ export const store = {
     } else {
       ensureMedBoards(next);
     }
+    normalizeBoxSerials(next);
     this.data.meds[idx] = next;
     recalcLogRemainingAfter(id);
     this.persist();

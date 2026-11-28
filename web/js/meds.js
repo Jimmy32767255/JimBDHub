@@ -8,7 +8,9 @@ import {
   boardCapacityOf,
   groupBoardsByBox,
   filterArchivedGroups,
-  isEmptyBoard
+  isEmptyBoard,
+  normalizeBoxSerials,
+  boxSerialAt
 } from './medInventory.js';
 
 const medModal = document.getElementById('med-modal');
@@ -28,6 +30,7 @@ const medDosePerTabletInput = document.getElementById('med-dose-per-tablet');
 const medDoseMassUnitInput = document.getElementById('med-dose-mass-unit');
 const medRemainingInput = document.getElementById('med-remaining');
 const medBoardsEditor = document.getElementById('med-boards-editor');
+const medBoxSerialsEditor = document.getElementById('med-box-serials-editor');
 const medBoardsFillAllBtn = document.getElementById('med-boards-fill-all');
 const medBoardsZeroAllBtn = document.getElementById('med-boards-zero-all');
 const medOnsetMinInput = document.getElementById('med-onset-min');
@@ -92,6 +95,8 @@ let medsSelectedTags = [];
 // 「显示已空」：默认隐藏已用完的盒/板/瓶（归档），由表格上方开关控制并持久化
 const MEDS_SHOW_EMPTY_KEY = 'jimbdhub_meds_show_empty';
 let medsShowEmpty = false;
+// 盒序列号草稿：长度按当前「盒数」对齐，提交时随 payload 一起保存
+let boxSerialDraft = [];
 
 function loadMedsShowEmpty() {
   try {
@@ -831,6 +836,69 @@ function renderBoardEditor() {
   updateRemainingTotalInput();
 }
 
+// 盒序列号编辑器：按当前「盒数」渲染每盒一个输入框。
+// 盒数变化时按序号保留已填写内容（减少截断、增加补空），与 normalizeBoxSerials 一致。
+function renderBoxSerialsEditor() {
+  if (!medBoxSerialsEditor) return;
+  const box = Math.max(0, Math.floor(Number(medBoxInput.value) || 0));
+  // 对齐草稿长度
+  const next = [];
+  for (let i = 0; i < box; i++) {
+    next.push(typeof boxSerialDraft[i] === 'string' ? boxSerialDraft[i] : '');
+  }
+  boxSerialDraft = next;
+
+  medBoxSerialsEditor.innerHTML = '';
+  if (box <= 0) {
+    const empty = document.createElement('div');
+    empty.className = 'med-history-empty';
+    empty.textContent = t('meds.form.boxSerialsEmpty');
+    medBoxSerialsEditor.appendChild(empty);
+    return;
+  }
+  boxSerialDraft.forEach((value, i) => {
+    const row = document.createElement('div');
+    row.className = 'board-edit-row';
+    const label = document.createElement('span');
+    label.className = 'board-edit-label';
+    label.textContent = t('meds.boardDetail.boxLabel', { n: i + 1 });
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'board-remaining-input';
+    input.value = value;
+    input.maxLength = 128;
+    input.placeholder = t('meds.form.boxSerialPlaceholder');
+    input.dataset.boxIndex = String(i);
+    input.addEventListener('input', () => {
+      boxSerialDraft[i] = input.value;
+    });
+    row.appendChild(label);
+    row.appendChild(input);
+    medBoxSerialsEditor.appendChild(row);
+  });
+}
+
+// 初始化序列号草稿：编辑已有药品时读取已保存值，新增时全空
+function initBoxSerialDraft(med) {
+  const box = Math.max(0, Math.floor(Number(med && med.boxCount) || 0));
+  const src = (med && Array.isArray(med.boxSerials)) ? med.boxSerials : [];
+  boxSerialDraft = [];
+  for (let i = 0; i < box; i++) {
+    boxSerialDraft.push(typeof src[i] === 'string' ? src[i] : '');
+  }
+}
+
+// 收集序列号（去首尾空格，保留空串占位以维持与盒序号的对应关系）
+function collectBoxSerials() {
+  const box = Math.max(0, Math.floor(Number(medBoxInput.value) || 0));
+  const out = [];
+  for (let i = 0; i < box; i++) {
+    const v = typeof boxSerialDraft[i] === 'string' ? boxSerialDraft[i].trim() : '';
+    out.push(v);
+  }
+  return out;
+}
+
 function updateRemainingTotalInput() {
   if (!medRemainingInput) return;
   medRemainingInput.value = sumBoardDraft();
@@ -900,7 +968,31 @@ function openBoardDetail(med) {
     if (g.boxIndex != null) {
       const h = document.createElement('div');
       h.className = 'board-tree-group-title';
-      h.textContent = t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 });
+      const title = document.createElement('span');
+      title.textContent = t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 });
+      h.appendChild(title);
+
+      // 盒序列号：显示并支持一键复制（仅手动录入，无条码扫描）
+      const serial = boxSerialAt(med, g.boxIndex);
+      const serialEl = document.createElement('span');
+      serialEl.className = 'board-tree-serial';
+      if (serial) {
+        serialEl.textContent = t('meds.boardDetail.serial', { code: serial });
+        serialEl.title = serial;
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn-sm btn-ghost board-tree-copy';
+        copyBtn.textContent = t('meds.boardDetail.copySerial');
+        copyBtn.addEventListener('click', async () => {
+          const ok = await copyTextToClipboard(serial);
+          await showAlert(t(ok ? 'meds.boardDetail.serialCopied' : 'meds.boardDetail.serialCopyFailed', { code: serial }));
+        });
+        serialEl.appendChild(copyBtn);
+      } else {
+        serialEl.textContent = t('meds.boardDetail.serialEmpty');
+        serialEl.classList.add('board-tree-serial-empty');
+      }
+      h.appendChild(serialEl);
       grp.appendChild(h);
     }
     g.boards.forEach(b => {
@@ -1009,6 +1101,8 @@ function openModal(med = null) {
     renderScheduleList();
     initBoardDraftForMed(med);
     renderBoardEditor();
+    initBoxSerialDraft(med);
+    renderBoxSerialsEditor();
     setManualFieldsVisible(true);
   } else {
     medModalTitle.textContent = t('meds.modal.addTitle');
@@ -1036,6 +1130,8 @@ function openModal(med = null) {
     boardDraft = [];
     initBoardDraftForMed(null);
     renderBoardEditor();
+    initBoxSerialDraft(null);
+    renderBoxSerialsEditor();
     setManualFieldsVisible(false);
   }
   medModal.hidden = false;
@@ -1190,6 +1286,7 @@ function handleFormSubmit(e) {
     activeRatio,
     color: medColorInput.value,
     schedule: [...currentSchedule],
+    boxSerials: collectBoxSerials(),
     note: medNoteInput.value.trim()
   };
   if (medIdInput.value) {
@@ -1296,6 +1393,10 @@ function initMeds() {
     el.addEventListener('change', () => {
       renderBoardEditor();
     });
+  });
+  // 盒数变化时同步序列号编辑器（按序号保留已填写的序列号）
+  medBoxInput.addEventListener('change', () => {
+    renderBoxSerialsEditor();
   });
   medBoardsFillAllBtn?.addEventListener('click', fillAllBoards);
   medBoardsZeroAllBtn?.addEventListener('click', zeroAllBoards);
@@ -1439,3 +1540,30 @@ function initMeds() {
 }
 
 export { initMeds };
+
+// 一键复制到剪贴板：优先 Clipboard API（需安全上下文），失败时降级到隐藏 textarea。
+// 桌面端 WebView 与 Android WebView 对 Clipboard API 的支持不一致，两条路径都要有。
+async function copyTextToClipboard(text) {
+  const value = String(text ?? '');
+  if (!value) return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch { /* 继续走降级路径 */ }
+  try {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}

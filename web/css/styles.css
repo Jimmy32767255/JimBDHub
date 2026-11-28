@@ -1187,6 +1187,35 @@ textarea::placeholder {
   font-weight: 600;
   color: var(--theme-text-muted);
   margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* 盒序列号：等宽字体便于对照抄写，过长时省略但保留完整值在 title 中 */
+.board-tree-serial {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 500;
+  color: var(--theme-text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-tree-serial-empty {
+  font-family: inherit;
+  font-weight: 400;
+  color: var(--theme-text-muted);
+  opacity: 0.8;
+}
+.board-tree-copy {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 11px;
 }
 .board-tree-row {
   display: flex;

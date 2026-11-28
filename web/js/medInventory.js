@@ -262,3 +262,27 @@ export function filterArchivedGroups(groups, showEmpty = false) {
   });
   return { groups: out, archivedBoxes, archivedBoards };
 }
+
+// ===== 盒序列号 =====
+// med.boxSerials 是长度与「盒数」对齐的字符串数组，第 i 项对应第 i+1 盒的序列号。
+// 仅手动录入，不做条码扫描。盒数变化时按序号保留已有值：减少盒数会丢弃靠后的，
+// 增加盒数会补空字符串，避免用户已录入的序列号被静默清空。
+export function normalizeBoxSerials(med) {
+  if (!med || typeof med !== 'object') return med;
+  const count = Math.max(0, Math.floor(num(med.boxCount)));
+  const src = Array.isArray(med.boxSerials) ? med.boxSerials : [];
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const v = src[i];
+    out.push(typeof v === 'string' ? v.trim() : '');
+  }
+  med.boxSerials = out;
+  return med;
+}
+
+// 取第 boxIndex（0 基）盒的序列号；不存在时返回空字符串。
+export function boxSerialAt(med, boxIndex) {
+  const list = (med && Array.isArray(med.boxSerials)) ? med.boxSerials : [];
+  const v = list[boxIndex];
+  return typeof v === 'string' ? v : '';
+}
