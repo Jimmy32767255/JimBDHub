@@ -28,6 +28,9 @@ const DEFAULT_THEME = {
   connectMoodDots: false,
   scrollLock: false,
   autoMedLog: false,
+  // 启动 ETE：记录服药时药效低于目标阈值的提示（只读提示，不写数据）
+  eteEnabled: true,
+  eteThresholdPercent: 10,
   positiveColor: '#ef4444',
   negativeColor: '#3b82f6',
   neutralColor: '#64748b',

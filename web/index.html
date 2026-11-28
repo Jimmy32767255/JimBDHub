@@ -790,6 +790,18 @@
               <small class="form-hint" data-i18n="settings.meds.autoLogHint">开启后，到达药品设定的每日服药时间将自动按每次剂量生成服药记录并扣减库存</small>
             </div>
             <div class="setting-group">
+              <label class="checkbox-field">
+                <input type="checkbox" id="ete-enabled">
+                <span data-i18n="settings.meds.ete">启动 ETE 提示</span>
+              </label>
+              <small class="form-hint" data-i18n="settings.meds.eteHint">记录服药时，如果当时药效已降到目标值的阈值比例以下，提示重新达到目标药效还需要多久。目标值按该药「固定每日服药时间」计划稳定后的每日平均药效计算</small>
+            </div>
+            <div class="setting-group">
+              <h4 data-i18n="settings.meds.eteThreshold">启动 ETE 触发阈值（目标值的百分比）</h4>
+              <label for="ete-threshold"></label><input type="number" id="ete-threshold" min="1" max="100" step="1" class="form-field u-max-w-100">
+              <small class="form-hint" data-i18n="settings.meds.eteThresholdHint">药效低于「目标 × 该百分比」时触发提示，默认 10%</small>
+            </div>
+            <div class="setting-group">
               <h4 data-i18n="settings.meds.bodyWeight">体重</h4>
               <label class="form-field u-max-w-100"><input type="number" id="body-weight-kg" min="20" max="300" step="0.5"></label>
               <small class="form-hint" data-i18n="settings.meds.bodyWeightHint">用于按个体体重换算分布容积，使血药浓度曲线与治疗窗更准确（默认 70 kg）</small>

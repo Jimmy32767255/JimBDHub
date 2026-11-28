@@ -618,6 +618,33 @@ function bindAutoMedLogControl() {
   subscribeTheme(updateUIFromTheme);
 }
 
+// 启动 ETE：开关与触发阈值（目标值的百分比）
+function bindEteControls() {
+  const checkbox = document.getElementById('ete-enabled');
+  const thresholdInput = document.getElementById('ete-threshold');
+
+  function updateUIFromTheme(theme) {
+    if (checkbox) checkbox.checked = theme.eteEnabled !== false;
+    if (thresholdInput) {
+      thresholdInput.value = String(theme.eteThresholdPercent ?? 10);
+      thresholdInput.disabled = theme.eteEnabled === false;
+    }
+  }
+
+  checkbox?.addEventListener('change', () => {
+    setTheme({ eteEnabled: checkbox.checked }, 'MedSettingsChange');
+  });
+
+  thresholdInput?.addEventListener('change', () => {
+    const value = Math.max(1, Math.min(100, Number(thresholdInput.value) || 10));
+    setTheme({ eteThresholdPercent: value }, 'MedSettingsChange');
+    thresholdInput.value = String(value);
+  });
+
+  updateUIFromTheme(getTheme());
+  subscribeTheme(updateUIFromTheme);
+}
+
 function bindBodyWeightControl() {
   const input = document.getElementById('body-weight-kg');
   if (!input) return;
@@ -1625,6 +1652,7 @@ export function initSettings() {
   bindConnectMoodDotsControl();
   bindSleepOverlayModeControl();
   bindAutoMedLogControl();
+  bindEteControls();
   bindDepletionReminderDaysControl();
   bindBodyWeightControl();
   bindSimpleModeControls();

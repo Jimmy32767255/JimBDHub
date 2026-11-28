@@ -4,6 +4,7 @@ import { showAlert, showConfirm } from './dialog.js';
 import { platform } from './platform.js';
 import { getTheme, subscribe as subscribeTheme, formatTimestamp } from './theme.js';
 import { ensureMedBoards, groupBoardsByBox, defaultOpenBoardId } from './medInventory.js';
+import { evaluateEteForDoses, buildEteMessage } from './ete.js';
 
 const formTabs = document.querySelectorAll('.form-tab');
 
@@ -1110,6 +1111,12 @@ async function handleMedicationSubmit(e) {
     store.addRecord(payload);
     adjustStockForDoses(doses, 'records.moodForm.doseLogNote', -1);
     await notifyAdded('records.toast.addedMedication');
+    // 启动 ETE：本次服药时药效已降至目标阈值以下时，提示重新达标所需时间。
+    // 只读提示，不写入任何数据；在保存完成后再计算，避免影响记录本身。
+    const eteItems = evaluateEteForDoses(doses, timestamp);
+    if (eteItems.length) {
+      await showAlert(buildEteMessage(eteItems));
+    }
   }
   resetMedicationForm();
 }
