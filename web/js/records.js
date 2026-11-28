@@ -3,7 +3,7 @@ import { t, subscribe } from './i18n.js';
 import { showAlert, showConfirm } from './dialog.js';
 import { platform } from './platform.js';
 import { getTheme, subscribe as subscribeTheme, formatTimestamp } from './theme.js';
-import { ensureMedBoards, groupBoardsByBox, defaultOpenBoardId } from './medInventory.js';
+import { ensureMedBoards, groupBoardsByBox, defaultOpenBoardId, filterArchivedGroups } from './medInventory.js';
 import { evaluateEteForDoses, buildEteMessage } from './ete.js';
 
 const formTabs = document.querySelectorAll('.form-tab');
@@ -353,7 +353,8 @@ function renderDoses(selectedDoses = []) {
     const listEl = document.createElement('div');
     listEl.className = 'dose-board-list';
     const boardUnit = med.unit === '片' ? t('unit.board') : t('unit.bottle');
-    const groups = groupBoardsByBox(effMed);
+    // 归档：默认不列出已空的板/瓶（避免记录服药时误选空容器）
+    const groups = filterArchivedGroups(groupBoardsByBox(effMed), false).groups;
     const looseSingle = boards.length === 1 && boards[0].capacity == null;
     groups.forEach(g => {
       if (!g.boards.length) return;

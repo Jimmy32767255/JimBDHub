@@ -6,7 +6,9 @@ import { getTheme, DEFAULT_MED_COLORS, subscribe as subscribeTheme } from './the
 import {
   ensureMedBoards,
   boardCapacityOf,
-  groupBoardsByBox
+  groupBoardsByBox,
+  filterArchivedGroups,
+  isEmptyBoard
 } from './medInventory.js';
 
 const medModal = document.getElementById('med-modal');
@@ -87,6 +89,23 @@ let selectedDbMed = null;
 let manualFieldsVisible = false;
 let currentSchedule = [];
 let medsSelectedTags = [];
+// 「显示已空」：默认隐藏已用完的盒/板/瓶（归档），由表格上方开关控制并持久化
+const MEDS_SHOW_EMPTY_KEY = 'jimbdhub_meds_show_empty';
+let medsShowEmpty = false;
+
+function loadMedsShowEmpty() {
+  try {
+    return localStorage.getItem(MEDS_SHOW_EMPTY_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveMedsShowEmpty(value) {
+  try {
+    localStorage.setItem(MEDS_SHOW_EMPTY_KEY, value ? 'true' : 'false');
+  } catch {}
+}
 let logsSelectedTags = [];
 // 变更日志「批量管理」状态：logsBatchMode 是否处于批量模式；logsBatchSelected 为已勾选日志 id 集合；
 // logsRenderedIds 为当前可见（筛选+截断后）日志 id 列表，用于“全选”与清除幽灵选中
@@ -378,12 +397,42 @@ function formatDepletion(depletionTs) {
   }
 }
 
+// 该药是否所有板/瓶都已用完（可从表格归档隐藏）。
+// 仅有容量信息可判定的板/瓶参与判断；散装（无容量）视为仍有剩余。
+function isMedFullyArchived(med) {
+  if (!med) return false;
+  if (Number(med.remainingPills) > 1e-9) return false;
+  const boards = Array.isArray(med.boards) ? med.boards : [];
+  if (!boards.length) return false;
+  // 没有任何带容量的板/瓶时无法判定，保守地保留显示
+  if (!boards.some(b => b.capacity != null)) return false;
+  return boards.every(isEmptyBoard);
+}
+
+// 归档提示：「已隐藏 N 种已用完的药品」，点击可切换显示
+function renderMedsArchivedHint(count) {
+  const hint = document.getElementById('meds-archived-hint');
+  if (!hint) return;
+  hint.hidden = count <= 0;
+  if (count > 0) {
+    hint.textContent = t('meds.archive.hidden', { n: count });
+  }
+}
+
 function renderMeds() {
   const tbody = document.querySelector('#meds-table tbody');
   tbody.innerHTML = '';
-  const filtered = medsSelectedTags.length
+  const byTag = medsSelectedTags.length
     ? store.data.meds.filter(med => medHasAnyTag(med, medsSelectedTags))
     : store.data.meds;
+  // 归档：默认隐藏已空的盒/板/瓶；整盒都空时该药不再占用表格行
+  let archivedMeds = 0;
+  const filtered = medsShowEmpty ? byTag : byTag.filter(med => {
+    const archived = isMedFullyArchived(med);
+    if (archived) archivedMeds += 1;
+    return !archived;
+  });
+  renderMedsArchivedHint(archivedMeds);
   filtered.forEach(med => {
     const tr = document.createElement('tr');
     const pct = percent(med);
@@ -842,7 +891,9 @@ function openBoardDetail(med) {
   if (subtitle) {
     subtitle.textContent = `${med.name} · ${t('meds.boardDetail.total', { n: med.remainingPills, u: med.unit })} · ${med.boards.length} ${boardUnit}`;
   }
-  const groups = groupBoardsByBox(med);
+  // 归档：默认隐藏已空的板/瓶（以及整盒空白的盒），「显示已空」打开时全部显示
+  const rawGroups = groupBoardsByBox(med);
+  const groups = filterArchivedGroups(rawGroups, medsShowEmpty).groups;
   groups.forEach((g, gi) => {
     const grp = document.createElement('div');
     grp.className = 'board-tree-group';
@@ -1188,6 +1239,18 @@ async function handleLogSubmit(e) {
 function initMeds() {
   if (medAddReminderBtn) {
     medAddReminderBtn.hidden = !platform.isMedicationReminderSupported();
+  }
+
+  // 「显示已空」开关：默认隐藏已用完的盒/板/瓶，状态持久化
+  const showEmptyInput = document.getElementById('meds-show-empty');
+  if (showEmptyInput) {
+    medsShowEmpty = loadMedsShowEmpty();
+    showEmptyInput.checked = medsShowEmpty;
+    showEmptyInput.addEventListener('change', () => {
+      medsShowEmpty = showEmptyInput.checked;
+      saveMedsShowEmpty(medsShowEmpty);
+      renderMeds();
+    });
   }
 
   document.getElementById('add-med-btn').addEventListener('click', () => openModal());

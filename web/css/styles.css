@@ -1502,6 +1502,19 @@ html.no-animations *::after {
   gap: 8px;
   margin-bottom: 12px;
 }
+/* 归档开关行：与筛选标签同一区域，视觉上更轻，不抢「新增药品」的注意力 */
+.meds-archive-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 20px 12px;
+  border-bottom: 1px solid var(--theme-surface-2);
+}
+.meds-archived-hint {
+  font-size: 12px;
+  color: var(--theme-text-muted);
+}
 .med-tags-cell {
   display: flex;
   flex-wrap: wrap;

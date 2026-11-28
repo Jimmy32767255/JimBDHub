@@ -243,6 +243,8 @@
   "duration.daysMinutes": "{d}d {m}m",
   "duration.daysHoursMinutes": "{d}d {h}h {m}m",
   "meds.header.title": "Medication stock",
+  "meds.archive.showEmpty": "Show empty",
+  "meds.archive.hidden": "{n} used-up medications hidden",
   "meds.header.add": "Add medication",
   "meds.table.name": "Name",
   "meds.table.category": "Category",

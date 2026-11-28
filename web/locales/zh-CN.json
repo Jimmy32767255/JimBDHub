@@ -243,6 +243,8 @@
   "duration.daysMinutes": "{d}天 {m}分钟",
   "duration.daysHoursMinutes": "{d}天 {h}小时 {m}分钟",
   "meds.header.title": "药品库存",
+  "meds.archive.showEmpty": "显示已空",
+  "meds.archive.hidden": "已隐藏 {n} 种已用完的药品",
   "meds.header.add": "新增药品",
   "meds.table.name": "名称",
   "meds.table.category": "分类",

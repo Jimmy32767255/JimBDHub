@@ -218,3 +218,47 @@ export function groupBoardsByBox(med, flat = false) {
   }
   return groups;
 }
+
+// ===== 归档（空容器隐藏）=====
+// 判定单个板/瓶是否已空。untracked（无容量、散装）视为非空，避免把“未填写容量”
+// 误判成“已用完”而凭空隐藏。
+export function isEmptyBoard(board) {
+  if (!board) return false;
+  const remaining = num(board.remaining);
+  if (remaining > 1e-9) return false;
+  const capacity = board.capacity == null ? null : num(board.capacity);
+  if (capacity == null) return false;
+  return true;
+}
+
+// 判定整盒是否已空：盒内所有板/瓶都空才算空（一盒里还有任何一片就不归档）。
+export function isEmptyBox(group) {
+  const boards = (group && group.boards) || [];
+  if (!boards.length) return false;
+  return boards.every(isEmptyBoard);
+}
+
+// 按“是否显示已空”过滤分组：返回可见分组与归档计数。
+// 过滤后每个分组的 boards 只保留非空板/瓶，并保留原始序号信息（index 不变），
+// 使「板 1 / 板 2」的编号在隐藏后仍与真实容器对应。
+export function filterArchivedGroups(groups, showEmpty = false) {
+  if (showEmpty) {
+    return { groups, archivedBoxes: 0, archivedBoards: 0 };
+  }
+  const out = [];
+  let archivedBoxes = 0;
+  let archivedBoards = 0;
+  (groups || []).forEach(g => {
+    const boards = g.boards || [];
+    // 整盒判定只在「按盒分组」时生效；平铺（boxIndex=null）时逐板隐藏
+    if (g.boxIndex != null && isEmptyBox(g)) {
+      archivedBoxes += 1;
+      archivedBoards += boards.length;
+      return;
+    }
+    const kept = boards.filter(b => !isEmptyBoard(b));
+    archivedBoards += boards.length - kept.length;
+    if (kept.length) out.push({ ...g, boards: kept });
+  });
+  return { groups: out, archivedBoxes, archivedBoards };
+}
