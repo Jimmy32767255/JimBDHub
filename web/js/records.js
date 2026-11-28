@@ -358,7 +358,7 @@ function renderDoses(selectedDoses = []) {
     const looseSingle = boards.length === 1 && boards[0].capacity == null;
     groups.forEach(g => {
       if (!g.boards.length) return;
-      if (g.boxIndex != null) {
+      if (g.boxed) {
         const gTitle = document.createElement('div');
         gTitle.className = 'dose-board-group-title';
         gTitle.textContent = t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 });
@@ -366,7 +366,7 @@ function renderDoses(selectedDoses = []) {
       }
       g.boards.forEach(b => {
         // 与药品库「板/瓶剩余详情」一致：按盒分组时每盒内从 1 重新编号
-        const labelText = g.boxIndex != null
+        const labelText = g.boxed
           ? `${boardUnit} ${g.boards.indexOf(b) + 1}`
           : (looseSingle ? t('meds.boardDetail.loose') : `${boardUnit} ${b.index + 1}`);
         listEl.appendChild(buildDoseBoardRow(effMed, b, amountByBoard.has(b.id) ? amountByBoard.get(b.id) : null, labelText));
@@ -442,7 +442,7 @@ function groupItemBoardLabel(item) {
     const idx = g.boards.findIndex(b => b.id === item.boardId);
     if (idx < 0) continue;
     const within = `${boardUnit} ${idx + 1}`;
-    return g.boxIndex != null ? `${t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 })} ${within}` : within;
+    return g.boxed ? `${t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 })} ${within}` : within;
   }
   return '';
 }

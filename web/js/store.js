@@ -5,7 +5,8 @@ import {
   ensureMedBoards,
   applyBoardDelta,
   sumBoards,
-  normalizeBoxSerials
+  normalizeBoxSerials,
+  normalizeBoxStockTimes
 } from './medInventory.js';
 
 const KEYS = {
@@ -280,6 +281,8 @@ function migrateMed(m) {
   ensureMedBoards(out);
   // v4：补齐每盒序列号（长度与盒数对齐，仅手动录入）
   normalizeBoxSerials(out);
+  // v5：补齐每盒入库时间（长度与盒数对齐；历史数据留空待手动补填）
+  normalizeBoxStockTimes(out);
   return out;
 }
 
@@ -776,6 +779,7 @@ export const store = {
     const m = { ...med, id: generateId() };
     ensureMedBoards(m);
     normalizeBoxSerials(m);
+    normalizeBoxStockTimes(m);
     m.remainingPills = sumBoards(m.boards);
     this.data.meds.push(m);
     this.persist();
@@ -796,6 +800,7 @@ export const store = {
       ensureMedBoards(next);
     }
     normalizeBoxSerials(next);
+    normalizeBoxStockTimes(next);
     this.data.meds[idx] = next;
     recalcLogRemainingAfter(id);
     this.persist();

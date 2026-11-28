@@ -1107,6 +1107,15 @@
               <small class="form-hint" data-i18n="meds.form.boxSerialsHint">每盒一个序列号，仅支持手动输入，不提供条码扫描。盒数变化时会按序号保留已填写的序列号。</small>
             </div>
           </div>
+          <div class="form-row">
+            <div class="form-field">
+              <div class="form-label-row">
+                <span class="form-label" data-i18n="meds.form.boxStockTimes">盒入库时间（可选）</span>
+              </div>
+              <div class="board-edit-wrap" id="med-box-stock-times-editor"></div>
+              <small class="form-hint" data-i18n="meds.form.boxStockTimesHint">每盒一个入库时间。新增的盒会自动填入当前时间；此前已有的盒如未记录，请在此手动补填。</small>
+            </div>
+          </div>
           <div class="form-row three-col pk-range-row">
             <div class="form-field">
               <span class="form-label" id="med-onset-range-label" data-i18n="meds.form.onsetHours">起效时间范围（小时）</span>

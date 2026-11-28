@@ -10,7 +10,10 @@ import {
   filterArchivedGroups,
   isEmptyBoard,
   normalizeBoxSerials,
-  boxSerialAt
+  boxSerialAt,
+  computeFillPercent,
+  normalizeBoxStockTimes,
+  boxStockTimeAt
 } from './medInventory.js';
 
 const medModal = document.getElementById('med-modal');
@@ -31,6 +34,7 @@ const medDoseMassUnitInput = document.getElementById('med-dose-mass-unit');
 const medRemainingInput = document.getElementById('med-remaining');
 const medBoardsEditor = document.getElementById('med-boards-editor');
 const medBoxSerialsEditor = document.getElementById('med-box-serials-editor');
+const medBoxStockTimesEditor = document.getElementById('med-box-stock-times-editor');
 const medBoardsFillAllBtn = document.getElementById('med-boards-fill-all');
 const medBoardsZeroAllBtn = document.getElementById('med-boards-zero-all');
 const medOnsetMinInput = document.getElementById('med-onset-min');
@@ -97,6 +101,9 @@ const MEDS_SHOW_EMPTY_KEY = 'jimbdhub_meds_show_empty';
 let medsShowEmpty = false;
 // 盒序列号草稿：长度按当前「盒数」对齐，提交时随 payload 一起保存
 let boxSerialDraft = [];
+// 盒入库时间草稿（ms 时间戳或 null）：长度按「盒数」对齐。
+// 已存在的盒保留原值；用户新增的盒自动填入当前时间。
+let boxStockTimeDraft = [];
 
 function loadMedsShowEmpty() {
   try {
@@ -292,8 +299,10 @@ function fillMedForm(med) {
   setManualFieldsVisible(false);
 }
 
+// 总百分比：始终只按「未空」容器计算（空盒/空板不计入分子与分母），
+// 与「显示已空」开关无关，避免已用完的盒把进度拉低。
 function percent(med) {
-  return med.totalPills > 0 ? Math.round((med.remainingPills / med.totalPills) * 100) : 0;
+  return computeFillPercent(med);
 }
 
 function parseTagsInput(value) {
@@ -888,6 +897,78 @@ function initBoxSerialDraft(med) {
   }
 }
 
+// 盒入库时间编辑器：按当前「盒数」渲染每盒一个 datetime-local 输入框。
+// 新增的盒（超出草稿长度的部分）自动填入当前时间；已有盒保留原值（可能为空，待手动补填）。
+function renderBoxStockTimesEditor() {
+  if (!medBoxStockTimesEditor) return;
+  const box = Math.max(0, Math.floor(Number(medBoxInput.value) || 0));
+  const now = Date.now();
+  const next = [];
+  for (let i = 0; i < box; i++) {
+    const prev = boxStockTimeDraft[i];
+    if (Number.isFinite(prev) && prev > 0) {
+      next.push(prev);
+    } else if (i >= boxStockTimeDraft.length) {
+      // 盒子是这次新加的：自动填写当前时间
+      next.push(now);
+    } else {
+      // 原本就存在但未记录入库时间：保持空，交由用户手动补填
+      next.push(null);
+    }
+  }
+  boxStockTimeDraft = next;
+
+  medBoxStockTimesEditor.innerHTML = '';
+  if (box <= 0) {
+    const empty = document.createElement('div');
+    empty.className = 'med-history-empty';
+    empty.textContent = t('meds.form.boxStockTimesEmpty');
+    medBoxStockTimesEditor.appendChild(empty);
+    return;
+  }
+  boxStockTimeDraft.forEach((value, i) => {
+    const row = document.createElement('div');
+    row.className = 'board-edit-row';
+    const label = document.createElement('span');
+    label.className = 'board-edit-label';
+    label.textContent = t('meds.boardDetail.boxLabel', { n: i + 1 });
+    const input = document.createElement('input');
+    input.type = 'datetime-local';
+    input.className = 'board-remaining-input';
+    input.value = value ? formatDateTimeLocal(value) : '';
+    input.dataset.boxIndex = String(i);
+    input.addEventListener('input', () => {
+      const ts = input.value ? new Date(input.value).getTime() : NaN;
+      boxStockTimeDraft[i] = Number.isFinite(ts) && ts > 0 ? ts : null;
+    });
+    row.appendChild(label);
+    row.appendChild(input);
+    medBoxStockTimesEditor.appendChild(row);
+  });
+}
+
+// 初始化入库时间草稿：编辑已有药品时读取已保存值，新增时留空（随后由 render 自动填当前时间）
+function initBoxStockTimeDraft(med) {
+  const box = Math.max(0, Math.floor(Number(med && med.boxCount) || 0));
+  const src = (med && Array.isArray(med.boxStockTimes)) ? med.boxStockTimes : [];
+  boxStockTimeDraft = [];
+  for (let i = 0; i < box; i++) {
+    const v = Number(src[i]);
+    boxStockTimeDraft.push(Number.isFinite(v) && v > 0 ? v : null);
+  }
+}
+
+// 收集入库时间（未填写为 null，保留占位以维持与盒序号的对应关系）
+function collectBoxStockTimes() {
+  const box = Math.max(0, Math.floor(Number(medBoxInput.value) || 0));
+  const out = [];
+  for (let i = 0; i < box; i++) {
+    const v = Number(boxStockTimeDraft[i]);
+    out.push(Number.isFinite(v) && v > 0 ? v : null);
+  }
+  return out;
+}
+
 // 收集序列号（去首尾空格，保留空串占位以维持与盒序号的对应关系）
 function collectBoxSerials() {
   const box = Math.max(0, Math.floor(Number(medBoxInput.value) || 0));
@@ -968,8 +1049,11 @@ function openBoardDetail(med) {
     if (g.boxIndex != null) {
       const h = document.createElement('div');
       h.className = 'board-tree-group-title';
+      // 标题：真正按盒展示时标出「第 N 盒」；单盒装时用中性文案，避免多余层级
       const title = document.createElement('span');
-      title.textContent = t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 });
+      title.textContent = g.boxed
+        ? t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 })
+        : t('meds.boardDetail.boxInfo');
       h.appendChild(title);
 
       // 盒序列号：显示并支持一键复制（仅手动录入，无条码扫描）
@@ -993,12 +1077,23 @@ function openBoardDetail(med) {
         serialEl.classList.add('board-tree-serial-empty');
       }
       h.appendChild(serialEl);
+
+      // 盒入库时间：仅在已记录时显示
+      const stockTime = boxStockTimeAt(med, g.boxIndex);
+      const timeEl = document.createElement('span');
+      timeEl.className = 'board-tree-serial board-tree-stock-time';
+      timeEl.textContent = stockTime
+        ? t('meds.boardDetail.stockTime', { time: formatDateTime(stockTime) })
+        : t('meds.boardDetail.stockTimeEmpty');
+      if (!stockTime) timeEl.classList.add('board-tree-serial-empty');
+      h.appendChild(timeEl);
+
       grp.appendChild(h);
     }
     g.boards.forEach(b => {
       const row = document.createElement('div');
       row.className = 'board-tree-row';
-      const label = g.boxIndex != null
+      const label = g.boxed
         ? `${boardUnit} ${(g.boards.indexOf(b) + 1)}`
         : `${boardUnit} ${b.index + 1}`;
       const pct = b.capacity ? Math.round((b.remaining / b.capacity) * 100) : null;
@@ -1103,6 +1198,8 @@ function openModal(med = null) {
     renderBoardEditor();
     initBoxSerialDraft(med);
     renderBoxSerialsEditor();
+    initBoxStockTimeDraft(med);
+    renderBoxStockTimesEditor();
     setManualFieldsVisible(true);
   } else {
     medModalTitle.textContent = t('meds.modal.addTitle');
@@ -1132,6 +1229,8 @@ function openModal(med = null) {
     renderBoardEditor();
     initBoxSerialDraft(null);
     renderBoxSerialsEditor();
+    initBoxStockTimeDraft(null);
+    renderBoxStockTimesEditor();
     setManualFieldsVisible(false);
   }
   medModal.hidden = false;
@@ -1287,6 +1386,7 @@ function handleFormSubmit(e) {
     color: medColorInput.value,
     schedule: [...currentSchedule],
     boxSerials: collectBoxSerials(),
+    boxStockTimes: collectBoxStockTimes(),
     note: medNoteInput.value.trim()
   };
   if (medIdInput.value) {
@@ -1394,9 +1494,10 @@ function initMeds() {
       renderBoardEditor();
     });
   });
-  // 盒数变化时同步序列号编辑器（按序号保留已填写的序列号）
+  // 盒数变化时同步序列号与入库时间编辑器（按序号保留已有值，新增盒自动填当前时间）
   medBoxInput.addEventListener('change', () => {
     renderBoxSerialsEditor();
+    renderBoxStockTimesEditor();
   });
   medBoardsFillAllBtn?.addEventListener('click', fillAllBoards);
   medBoardsZeroAllBtn?.addEventListener('click', zeroAllBoards);

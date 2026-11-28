@@ -1206,6 +1206,11 @@ textarea::placeholder {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.board-tree-stock-time {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--theme-text-muted);
+}
 .board-tree-serial-empty {
   font-family: inherit;
   font-weight: 400;

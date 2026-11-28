@@ -192,21 +192,43 @@ export function defaultOpenBoardId(med) {
   return best ? best.id : (boards[0] && boards[0].id) || null;
 }
 
-// 将 boards 按「盒」分组（盒内板/瓶）。每组：{ boxIndex, label, boards: [{...}] }
-// 当盒数<=1 或每盒板数<=1 时不分组（boxIndex = null）。
-// 返回的每板对象附加 index（在 boards 中的全局序号）。
+// 将 boards 按「盒」分组（盒内板/瓶）。
+// 每组：{ boxIndex, boxed, boards: [{...}] }
+//   - boxIndex：该组对应的真实盒序号（0 基），**始终有值**，用于取盒序列号/入库时间；
+//   - boxed：是否需要在界面上标出「第 N 盒」。盒数 > 1 时为 true（必须区分是哪盒）；
+//     单盒时不标盒号，避免多出一层无意义的标题。
+// 注意：早期版本在「盒数<=1 或每盒板数<=1」时返回 boxIndex=null，导致调用方
+// 只在这两种配置下拿不到盒序号，单盒装药品的序列号因此永远不显示。
 export function groupBoardsByBox(med, flat = false) {
   const boards = (med && Array.isArray(med.boards)) ? med.boards : [];
   const box = Math.max(0, Math.floor(num(med && med.boxCount)));
   const per = Math.max(0, Math.floor(num(med && med.boardPerBox)));
   const withIdx = boards.map((b, i) => ({ ...b, index: i }));
-  if (flat || boards.length === 0 || box <= 1 || per <= 1) {
-    return [{ boxIndex: null, label: null, boards: withIdx }];
+  if (boards.length === 0) {
+    return [{ boxIndex: 0, boxed: false, label: null, boards: withIdx }];
+  }
+  // 每盒板数未知（<=0）时视为全部属于第 1 盒，保证盒序号仍可定位
+  const boardIndexToBox = i => (per > 0 ? Math.floor(i / per) : 0);
+  // boxed = 是否需要标出「第 N 盒」以区分多个盒。只要有多于一盒就必须区分，
+  // 否则会出现多个分组都显示中性标题、用户无法分辨是哪一盒的问题。
+  const boxed = !flat && box > 1;
+  if (!boxed) {
+    // 不需要分盒展示：仍按真实盒切分，使每组都能拿到正确盒序号
+    const map = new Map();
+    withIdx.forEach(b => {
+      const bi = boardIndexToBox(b.index);
+      if (!map.has(bi)) map.set(bi, []);
+      map.get(bi).push(b);
+    });
+    return [...map.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([bi, list]) => ({ boxIndex: bi, boxed: false, label: null, boards: list }));
   }
   const groups = [];
   for (let bi = 0; bi < Math.min(box, Math.ceil(boards.length / Math.max(1, per))); bi++) {
     groups.push({
       boxIndex: bi,
+      boxed: true,
       label: null,
       boards: withIdx.slice(bi * per, bi * per + per)
     });
@@ -214,7 +236,7 @@ export function groupBoardsByBox(med, flat = false) {
   // 处理 boards 长度不足 per 的尾组
   const used = groups.reduce((n, g) => n + g.boards.length, 0);
   if (used < withIdx.length) {
-    groups.push({ boxIndex: groups.length, label: null, boards: withIdx.slice(used) });
+    groups.push({ boxIndex: groups.length, boxed: true, label: null, boards: withIdx.slice(used) });
   }
   return groups;
 }
@@ -250,8 +272,9 @@ export function filterArchivedGroups(groups, showEmpty = false) {
   let archivedBoards = 0;
   (groups || []).forEach(g => {
     const boards = g.boards || [];
-    // 整盒判定只在「按盒分组」时生效；平铺（boxIndex=null）时逐板隐藏
-    if (g.boxIndex != null && isEmptyBox(g)) {
+    // 整盒判定：一组即一盒时整盒隐藏；单盒装（boxed=false）也整盒判定，
+    // 否则会出现「盒已空但还残留一个空板标题」的错位展示
+    if (isEmptyBox(g)) {
       archivedBoxes += 1;
       archivedBoards += boards.length;
       return;
@@ -285,4 +308,54 @@ export function boxSerialAt(med, boxIndex) {
   const list = (med && Array.isArray(med.boxSerials)) ? med.boxSerials : [];
   const v = list[boxIndex];
   return typeof v === 'string' ? v : '';
+}
+
+// ===== 总量百分比（仅按未空容器计算）=====
+// 口径：分母只统计「未空」容器的容量，空容器整体不计入分子与分母，
+// 这样已用完的盒/板不会把百分比拉低。与「显示已空」开关无关（始终如此）。
+// 无容量信息（散装）时无法按容量计算，回退到 med.totalPills。
+export function computeFillPercent(med) {
+  const boards = (med && Array.isArray(med.boards)) ? med.boards : [];
+  let capacitySum = 0;
+  let remainingSum = 0;
+  let hasCapacity = false;
+  boards.forEach(b => {
+    const cap = b && b.capacity != null ? num(b.capacity) : null;
+    if (cap == null || cap <= 0) return;
+    if (isEmptyBoard(b)) return; // 空容器不参与统计
+    hasCapacity = true;
+    capacitySum += cap;
+    remainingSum += Math.max(0, num(b.remaining));
+  });
+  if (hasCapacity && capacitySum > 0) {
+    return Math.max(0, Math.min(100, Math.round((remainingSum / capacitySum) * 100)));
+  }
+  // 兜底：没有可用容量信息时按总量计算
+  const total = num(med && med.totalPills);
+  const remaining = num(med && med.remainingPills);
+  return total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 0;
+}
+
+// ===== 盒入库时间 =====
+// med.boxStockTimes 是长度与「盒数」对齐的时间戳数组（ms），第 i 项对应第 i+1 盒。
+// 规则：历史数据留空由用户手动补填；此后新增的盒由界面自动填入当前时间。
+// 这里只做长度对齐与合法性清洗，不做自动填充（自动填充只发生在用户新增盒时）。
+export function normalizeBoxStockTimes(med) {
+  if (!med || typeof med !== 'object') return med;
+  const count = Math.max(0, Math.floor(num(med.boxCount)));
+  const src = Array.isArray(med.boxStockTimes) ? med.boxStockTimes : [];
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const v = Number(src[i]);
+    out.push(Number.isFinite(v) && v > 0 ? v : null);
+  }
+  med.boxStockTimes = out;
+  return med;
+}
+
+// 取第 boxIndex（0 基）盒的入库时间戳；未填写时返回 null。
+export function boxStockTimeAt(med, boxIndex) {
+  const list = (med && Array.isArray(med.boxStockTimes)) ? med.boxStockTimes : [];
+  const v = Number(list[boxIndex]);
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
