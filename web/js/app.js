@@ -60,6 +60,7 @@ const showEventsCheckbox = document.getElementById('show-events');
 const showForwardCheckbox = document.getElementById('show-forward');
 const syncScrollCheckbox = document.getElementById('sync-scroll');
 const scrollLockCheckbox = document.getElementById('chart-scroll-lock');
+const showDoseDiffCheckbox = document.getElementById('show-dose-diff');
 
 const BASE_PX_PER_HOUR = 12;
 const MIN_PX_PER_HOUR = 3;
@@ -71,6 +72,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const SHOW_FORWARD_KEY = 'jimbdhub_show_forward';
 const SYNC_SCROLL_KEY = 'jimbdhub_sync_scroll';
+const SHOW_DOSE_DIFF_KEY = 'jimbdhub_show_dose_diff';
 const VIEW_VISIBILITY_KEY = 'jimbdhub_chart_view_visibility';
 const PAGE_KEY = 'jimbdhub_chart_page';
 const PAGE_SIZE_MS = MAX_MOOD_RANGE_MS;
@@ -178,6 +180,20 @@ function loadShowForward() {
 function saveShowForward(value) {
   try {
     localStorage.setItem(SHOW_FORWARD_KEY, value ? 'true' : 'false');
+  } catch {}
+}
+
+function loadShowDoseDiff() {
+  try {
+    return localStorage.getItem(SHOW_DOSE_DIFF_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveShowDoseDiff(value) {
+  try {
+    localStorage.setItem(SHOW_DOSE_DIFF_KEY, value ? 'true' : 'false');
   } catch {}
 }
 
@@ -507,7 +523,8 @@ function drawChart() {
     renderEffectChart([...pageData.doses, ...projectedDoses], chartViews.effect.svg, chartViews.effect.tooltip, chartViews.effect.legend, {
       ...chartOptions,
       markerDoses: pageData.doses,
-      depletionData: computeDepletionData()
+      depletionData: computeDepletionData(),
+      showDoseDiff: showDoseDiffCheckbox?.checked === true
     });
   } else {
     chartViews.effect.svg.innerHTML = '';
@@ -640,6 +657,12 @@ function initNavigation() {
   if (scrollLockCheckbox) {
     scrollLockCheckbox.addEventListener('change', () => {
       setTheme({ scrollLock: scrollLockCheckbox.checked }, 'DisplayChange');
+    });
+  }
+  if (showDoseDiffCheckbox) {
+    showDoseDiffCheckbox.addEventListener('change', () => {
+      saveShowDoseDiff(showDoseDiffCheckbox.checked);
+      drawChart();
     });
   }
   if (syncScrollCheckbox) {
@@ -826,6 +849,9 @@ function continueInit() {
   showEventsCheckbox.checked = viewVisibility.events;
 
   showForwardCheckbox.checked = loadShowForward();
+  if (showDoseDiffCheckbox) {
+    showDoseDiffCheckbox.checked = loadShowDoseDiff();
+  }
   if (syncScrollCheckbox) {
     syncScrollCheckbox.checked = loadSyncScroll();
   }

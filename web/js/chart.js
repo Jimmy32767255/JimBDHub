@@ -1,6 +1,8 @@
 import { store, formatDateTime, formatDuration } from './store.js';
 import { t } from './i18n.js';
 import { getTheme, DEFAULT_MED_COLORS, ensureTextContrast } from './theme.js';
+import { medianPkFor, pkShape, cmaxPerMass } from './pk.js';
+import { pairPlannedWithActual, plannedTimesInRange, medKeyOf } from './doseDiff.js';
 
 const PADDING = { top: 30, right: 40, bottom: 40, left: 44 };
 const PX_PER_HOUR = 12;
@@ -432,6 +434,91 @@ function medColor(index, medId) {
     if (med && med.color) return med.color;
   }
   return DEFAULT_MED_COLORS[index % DEFAULT_MED_COLORS.length];
+}
+
+// ===== 服药计划对照（Diff）=====
+// 为每张药效图准备「计划摄入 + 实际摄入」的配对结果与计划曲线数据。
+// 只处理有固定每日服药时间（schedule）的药品：没有计划就无从比较。
+// 返回 { meds: [{ med, pk, params, planned, pairs, missed, extra }], plannedDoses }
+function buildDoseDiffPlan(meds, actualDoses, displayMinTime, displayMaxTime) {
+  // 计划摄入的可视区间向前多取一个半衰期，保证视口左缘的残留药效仍然完整
+  const medsWithPlan = meds.filter(m => Array.isArray(m.schedule) && m.schedule.length > 0);
+  if (medsWithPlan.length === 0) return { meds: [], plannedDoses: [] };
+
+  const out = [];
+  const plannedDoses = [];
+  medsWithPlan.forEach(med => {
+    const pk = medianPkFor(med);
+    const params = readConcentrationParams(med);
+    const doseShape = {
+      amount: Number(med.doseAmount) || 1,
+      dosePerTablet: med.dosePerTablet ?? 1
+    };
+    // 视口内（含左侧延展）的计划摄入时间点
+    const lookback = Math.max(0, pk.halfLifeHours) * 5 * HOUR_MS;
+    const times = plannedTimesInRange(med, displayMinTime - lookback, displayMaxTime);
+    const planned = times.map(ts => ({
+      ...doseShape,
+      medicationId: med.id,
+      name: med.name,
+      unit: med.unit,
+      timestamp: ts,
+      planned: true
+    }));
+    plannedDoses.push(...planned);
+
+    const actual = actualDoses.filter(d => medKeyOf(d) === (med.id || med.name));
+    const { pairs, missed, extra } = pairPlannedWithActual(
+      planned.filter(d => d.timestamp >= displayMinTime),
+      actual
+    );
+    out.push({ med, pk, params, planned, pairs, missed, extra, actualList: actual });
+  });
+
+  return { meds: out, plannedDoses };
+}
+
+// 某时刻的药效水平（中值 PK 叠加给定摄入），无浓度参数时回退到剂量质量。
+function medianLevelAt(doses, ts, plan) {
+  let total = 0;
+  const perMass = plan.params ? cmaxPerMass(plan.params) : null;
+  if (plan.params && perMass === null) return null;
+  doses.forEach(d => {
+    const dt = (ts - d.timestamp) / HOUR_MS;
+    if (dt < 0) return;
+    const mass = (Number(d.amount) || 0) * (Number(d.dosePerTablet) || 1);
+    const shape = pkShape(dt, plan.pk);
+    total += plan.params ? mass * shape * perMass : mass * shape;
+  });
+  return total;
+}
+
+// 带符号格式化（用于「+45 分钟」「-0.32 mg/L」这类差值）
+function formatSigned(value, unit = '') {
+  const abs = Math.abs(value);
+  const decimals = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
+  const text = `${value > 0 ? '+' : value < 0 ? '-' : ''}${abs.toFixed(decimals)}`;
+  return unit ? `${text} ${unit}` : text;
+}
+
+// 计划曲线：按中值 PK 叠加「计划摄入」，得到无误差情况下的期望药效。
+function plannedCurveData(plan, samplePoints) {
+  return samplePoints.map(ts => {
+    let total = 0;
+    plan.planned.forEach(d => {
+      const dt = (ts - d.timestamp) / HOUR_MS;
+      if (dt < 0) return;
+      const mass = (Number(d.amount) || 0) * (Number(d.dosePerTablet) || 1);
+      const shape = pkShape(dt, plan.pk);
+      if (plan.params) {
+        const perMass = cmaxPerMass(plan.params);
+        total += perMass === null ? 0 : mass * shape * perMass;
+      } else {
+        total += mass * shape;
+      }
+    });
+    return { t: ts, value: total };
+  });
 }
 
 // 读取治疗窗（血药浓度范围）：兼容内置 DB 的 therapeuticRange 数组与已保存药品的扁平字段。
@@ -1203,7 +1290,7 @@ export function renderMoodChart(records, container, tooltip, legendContainer, op
 }
 // ===================== 药效图 =====================
 export function renderEffectChart(doses, container, tooltip, legendContainer, options = {}) {
-  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime, markerDoses = null, depletionData = [] } = options;
+  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime, markerDoses = null, depletionData = [], showDoseDiff = false } = options;
   const theme = getTheme();
   const colors = chartColors(theme);
 
@@ -1233,6 +1320,14 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
   const hasDoseInView = g => g.doses.some(d => d.timestamp >= displayMinTime && d.timestamp <= displayMaxTime);
 
   const groups = groupDosesByMed(doses);
+
+  // 实际服药点（用于 Diff 配对）：显式传入时以其为准，否则排除预测剂量
+  const actualDoses = markerDoses !== null ? markerDoses : doses.filter(d => !d.projected);
+  // 计划对照：仅当开关打开时计算，未开启时不产生任何额外开销
+  const diffPlan = showDoseDiff ? buildDoseDiffPlan(store.data.meds, actualDoses, displayMinTime, displayMaxTime) : null;
+  const planByMedKey = new Map();
+  if (diffPlan) diffPlan.meds.forEach(p => planByMedKey.set(p.med.id || p.med.name, p));
+
   const series = groups.map((g, idx) => {
     const valueFn = groupValueFn(g);
     const tw = valueFn.concentration ? therapeuticWindowFor(g) : null;
@@ -1248,6 +1343,13 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
     });
     let maxUpper = Math.max(0.1, ...data.map(p => p.upper));
     if (tw && tw.max > maxUpper) maxUpper = tw.max;
+    // 计划曲线一并纳入纵轴范围，避免虚线被裁到图外
+    const plan = planByMedKey.get(g.medicationId || g.name) || null;
+    const plannedData = plan ? plannedCurveData(plan, samplePoints) : null;
+    if (plannedData) {
+      const maxPlanned = Math.max(0, ...plannedData.map(p => p.value));
+      if (maxPlanned > maxUpper) maxUpper = maxPlanned;
+    }
     const yMax = Math.ceil(maxUpper * 1.1);
     const yEffectFor = v => PADDING.top + ((yMax - v) / yMax) * base.chartH;
     const visible = truncateSeriesData(data, EFFECT_VISIBLE_THRESHOLD);
@@ -1261,7 +1363,9 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
       concentration: valueFn.concentration,
       valueUnit: valueFn.unit,
       yEffectFor,
-      visible
+      visible,
+      plan,
+      plannedData
     };
   }).filter(s => s.visible);
 
@@ -1333,12 +1437,34 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
       fill: 'none',
       stroke: s.color,
       'stroke-width': 1.5,
-      'stroke-dasharray': '4 4',
+      'stroke-opacity': 0.75,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round'
     }));
 
     drawTherapeuticWindow(container, s, s.yEffectFor, PADDING.left, base.width - PADDING.right, s.color, therapeuticLabels);
+
+    // 计划药效曲线（虚线）：按计划摄入、中值 PK 推算的期望曲线，用于与实际曲线对照
+    if (s.plannedData) {
+      const pts = s.plannedData.filter(p => p.value >= EFFECT_VISIBLE_THRESHOLD);
+      if (pts.length > 1) {
+        let planD = `M ${base.xFor(pts[0].t)} ${yEffectFor(pts[0].value)}`;
+        for (let i = 1; i < pts.length; i++) {
+          planD += ` L ${base.xFor(pts[i].t)} ${yEffectFor(pts[i].value)}`;
+        }
+        container.appendChild(createSVGElement('path', {
+          d: planD,
+          fill: 'none',
+          stroke: s.color,
+          'stroke-width': 1.8,
+          'stroke-dasharray': '7 5',
+          'stroke-opacity': 0.85,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          class: 'planned-effect-curve'
+        }));
+      }
+    }
 
     // 当前视图范围内没有再服用的药不显示在图例里
     if (legendContainer && s.activeInView) {
@@ -1503,6 +1629,150 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
     doseLegend.className = 'legend-item';
     doseLegend.innerHTML = `<i class="dot" style="background:${colors.textMuted}; transform: rotate(45deg); border-radius: 0;"></i><span data-i18n="chart.legend.dose">${t('chart.legend.dose')}</span>`;
     legendContainer.appendChild(doseLegend);
+  }
+
+  // ===== 服药计划对照：计划点、配对连线与未服/加服标记 =====
+  if (diffPlan) {
+    const diffGroup = createSVGElement('g', { class: 'dose-diff-layer' });
+    const POINT_SIZE = 4;
+
+    diffPlan.meds.forEach(plan => {
+      const medId = plan.med.id || plan.med.name;
+      const color = (plan.med.color) || medColor(0, plan.med.id);
+      const seriesEntry = series.find(s => (s.medicationId || s.name) === medId);
+      const yOf = seriesEntry ? seriesEntry.yEffectFor : null;
+      const inView = ts => {
+        const x = base.xFor(ts);
+        return x >= PADDING.left && x <= base.width - PADDING.right;
+      };
+
+      // 计划摄入点：空心虚线菱形
+      plan.planned.forEach(d => {
+        if (!inView(d.timestamp)) return;
+        const x = base.xFor(d.timestamp);
+        const y = PADDING.top + 10;
+        diffGroup.appendChild(createSVGElement('polygon', {
+          points: `${x},${y - POINT_SIZE} ${x + POINT_SIZE},${y} ${x},${y + POINT_SIZE} ${x - POINT_SIZE},${y}`,
+          fill: 'none',
+          stroke: color,
+          'stroke-width': 1.5,
+          'stroke-dasharray': '2 2',
+          class: 'dose-marker-planned'
+        }));
+      });
+
+      // 配对连线：从计划点连到实际点，横向偏移即服药时间误差
+      plan.pairs.forEach(pair => {
+        const px = base.xFor(pair.planned.timestamp);
+        const ax = base.xFor(pair.actual.timestamp);
+        if (!inView(pair.planned.timestamp) && !inView(pair.actual.timestamp)) return;
+        if (Math.abs(ax - px) < 1) return; // 时间完全一致时无需连线
+        const linkY = PADDING.top + 10 + POINT_SIZE + 3;
+        const timeDiffMin = Math.round((pair.actual.timestamp - pair.planned.timestamp) / 60000);
+
+        // 浓度差：在「实际服药时刻」比较按计划应达到的残留药效与实际残留药效
+        const atTs = pair.actual.timestamp;
+        const plannedBefore = plan.planned.filter(d => d.timestamp < atTs);
+        const actualBefore = plan.actualList.filter(d => d.timestamp < atTs);
+        const plannedLevel = medianLevelAt(plannedBefore, atTs, plan);
+        const actualLevel = medianLevelAt(actualBefore, atTs, plan);
+        const levelDiff = actualLevel === null || plannedLevel === null ? null : actualLevel - plannedLevel;
+
+        const link = createSVGElement('line', {
+          x1: px, y1: linkY, x2: ax, y2: linkY,
+          stroke: color,
+          'stroke-width': 1.5,
+          'stroke-opacity': 0.7,
+          class: 'dose-diff-link'
+        });
+        diffGroup.appendChild(link);
+
+        // 透明加粗命中区：细线不便鼠标悬停/手指点击
+        const hit = createSVGElement('line', {
+          x1: px, y1: linkY, x2: ax, y2: linkY,
+          stroke: 'transparent',
+          'stroke-width': 14,
+          class: 'dose-diff-hit'
+        });
+        hit.style.pointerEvents = 'stroke';
+        hit.style.cursor = 'pointer';
+        diffGroup.appendChild(hit);
+
+        const showDiff = (clientX, clientY) => {
+          const unit = plan.params ? plan.params.unit : '';
+          const rows = [
+            `<div style="font-weight:600;">${t('chart.diff.title', { name: plan.med.name })}</div>`,
+            `<div>${t('chart.diff.planned')}: ${formatDateTime(pair.planned.timestamp)}</div>`,
+            `<div>${t('chart.diff.actual')}: ${formatDateTime(pair.actual.timestamp)}</div>`,
+            `<div>${t('chart.diff.time')}: ${formatSigned(timeDiffMin, t('chart.diff.minuteShort'))}</div>`
+          ];
+          if (levelDiff !== null) {
+            rows.push(`<div>${t('chart.diff.level')}: ${formatSigned(levelDiff, unit)}</div>`);
+          }
+          tooltip.innerHTML = rows.join('');
+          tooltip.classList.add('visible');
+          const wrapRect = wrap.getBoundingClientRect();
+          positionTooltip(wrap, tooltip,
+            (clientX - wrapRect.left) / getUIScaleRatio(),
+            (clientY - wrapRect.top) / getUIScaleRatio());
+        };
+        const hideDiff = () => tooltip.classList.remove('visible');
+
+        hit.addEventListener('mouseenter', e => showDiff(e.clientX, e.clientY));
+        hit.addEventListener('mousemove', e => showDiff(e.clientX, e.clientY));
+        hit.addEventListener('mouseleave', hideDiff);
+        hit.addEventListener('touchstart', e => {
+          const touch = e.touches[0];
+          if (touch) showDiff(touch.clientX, touch.clientY);
+        }, { passive: true });
+        hit.addEventListener('touchend', hideDiff, { passive: true });
+        hit.addEventListener('touchcancel', hideDiff, { passive: true });
+      });
+
+      // 漏服标记：计划点上方画一小段红色斜线，悬停提示「未服用」
+      plan.missed.forEach(d => {
+        if (!inView(d.timestamp)) return;
+        const x = base.xFor(d.timestamp);
+        const y = PADDING.top + 10 - POINT_SIZE - 4;
+        const mark = createSVGElement('line', {
+          x1: x - 3, y1: y + 3, x2: x + 3, y2: y - 3,
+          stroke: colors.negative,
+          'stroke-width': 1.5,
+          class: 'dose-marker-missed'
+        });
+        diffGroup.appendChild(mark);
+        const hit = createSVGElement('line', {
+          x1: x, y1: y, x2: x, y2: y,
+          stroke: 'transparent',
+          'stroke-width': 16,
+          class: 'dose-diff-hit'
+        });
+        hit.style.pointerEvents = 'stroke';
+        hit.style.cursor = 'pointer';
+        diffGroup.appendChild(hit);
+        const showMissed = (clientX, clientY) => {
+          tooltip.innerHTML = [
+            `<div style="font-weight:600;">${t('chart.diff.title', { name: plan.med.name })}</div>`,
+            `<div>${t('chart.diff.planned')}: ${formatDateTime(d.timestamp)}</div>`,
+            `<div>${t('chart.diff.missed')}</div>`
+          ].join('');
+          tooltip.classList.add('visible');
+          const wrapRect = wrap.getBoundingClientRect();
+          positionTooltip(wrap, tooltip,
+            (clientX - wrapRect.left) / getUIScaleRatio(),
+            (clientY - wrapRect.top) / getUIScaleRatio());
+        };
+        hit.addEventListener('mouseenter', e => showMissed(e.clientX, e.clientY));
+        hit.addEventListener('mouseleave', () => tooltip.classList.remove('visible'));
+        hit.addEventListener('touchstart', e => {
+          const touch = e.touches[0];
+          if (touch) showMissed(touch.clientX, touch.clientY);
+        }, { passive: true });
+        hit.addEventListener('touchend', () => tooltip.classList.remove('visible'), { passive: true });
+      });
+    });
+
+    container.appendChild(diffGroup);
   }
 
   // 十字线与交互
