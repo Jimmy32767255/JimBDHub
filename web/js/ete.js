@@ -18,7 +18,6 @@ import {
   effectValueAt,
   plannedIntakeTimes,
   timeToReachTarget,
-  HOUR_MS,
   DAY_MS
 } from './pk.js';
 
@@ -150,5 +149,3 @@ export function evaluateEteForDoses(doses, recordTs) {
   });
   return items;
 }
-
-export { HOUR_MS };

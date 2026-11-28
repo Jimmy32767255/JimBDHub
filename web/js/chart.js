@@ -439,14 +439,13 @@ function medColor(index, medId) {
 // ===== 服药计划对照（Diff）=====
 // 为每张药效图准备「计划摄入 + 实际摄入」的配对结果与计划曲线数据。
 // 只处理有固定每日服药时间（schedule）的药品：没有计划就无从比较。
-// 返回 { meds: [{ med, pk, params, planned, pairs, missed, extra }], plannedDoses }
+// 返回 { meds: [{ med, pk, params, planned, pairs, missed, extra, actualList }] }
 function buildDoseDiffPlan(meds, actualDoses, displayMinTime, displayMaxTime) {
   // 计划摄入的可视区间向前多取一个半衰期，保证视口左缘的残留药效仍然完整
   const medsWithPlan = meds.filter(m => Array.isArray(m.schedule) && m.schedule.length > 0);
-  if (medsWithPlan.length === 0) return { meds: [], plannedDoses: [] };
+  if (medsWithPlan.length === 0) return { meds: [] };
 
   const out = [];
-  const plannedDoses = [];
   medsWithPlan.forEach(med => {
     const pk = medianPkFor(med);
     const params = readConcentrationParams(med);
@@ -465,8 +464,6 @@ function buildDoseDiffPlan(meds, actualDoses, displayMinTime, displayMaxTime) {
       timestamp: ts,
       planned: true
     }));
-    plannedDoses.push(...planned);
-
     const actual = actualDoses.filter(d => medKeyOf(d) === (med.id || med.name));
     const { pairs, missed, extra } = pairPlannedWithActual(
       planned.filter(d => d.timestamp >= displayMinTime),
@@ -475,7 +472,7 @@ function buildDoseDiffPlan(meds, actualDoses, displayMinTime, displayMaxTime) {
     out.push({ med, pk, params, planned, pairs, missed, extra, actualList: actual });
   });
 
-  return { meds: out, plannedDoses };
+  return { meds: out };
 }
 
 // 某时刻的药效水平（中值 PK 叠加给定摄入），无浓度参数时回退到剂量质量。
