@@ -1,6 +1,7 @@
 import { store, getMaxLoadedRecords, updateSamplingRate } from './store.js';
 import { renderMoodChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
 import { initMeds, predictDepletion } from './meds.js';
+import { collectEteForChart } from './ete.js';
 import { initRecords } from './records.js';
 import { initSettings } from './settings.js';
 import { initI18n, t, subscribe, updateDOM } from './i18n.js';
@@ -524,7 +525,8 @@ function drawChart() {
       ...chartOptions,
       markerDoses: pageData.doses,
       depletionData: computeDepletionData(),
-      showDoseDiff: showDoseDiffCheckbox?.checked === true
+      showDoseDiff: showDoseDiffCheckbox?.checked === true,
+      eteItems: collectEteForChart()
     });
   } else {
     chartViews.effect.svg.innerHTML = '';

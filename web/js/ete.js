@@ -1,15 +1,15 @@
-// 「启动 ETE」：记录服药时，若当下药效已降到目标的阈值比例以下，提示距离
-// 重新达到目标药效还要多久。
+// 「启动 ETE」：当某药当前药效已降到目标的阈值比例以下时，推算重新达到
+// 目标药效还需要多久。结果在药效图中以「目标浓度横线 + 达标时刻竖虚线 + 标注」
+// 呈现（见 chart.js），本模块只做纯计算，不涉及 DOM。
 //
 // 说明：
-// - 这是只读的辅助提示，不写入任何记录、不改动库存；
-// - 「目标」= 按该药「固定每日服药时间」计划长期服用后的稳态日均浓度
+// - 只读计算，不写入任何记录、不改动库存；
+// - 「目标」= 按该药「固定每日服药时间」计划长期服用后的稳态日均药效
 //   （见 pk.steadyStateDailyMean，直接由每日总量与 PK 参数算出）；
-// - 「当下药效」指本次记录之前体内残留的药效，不含正要记录的这一剂；
-// - 「还要多久」从本次服药开始，叠加后续计划服药一起推算（见 pk.timeToReachTarget）。
+// - 「当前药效」指评估时刻之前体内残留的药效；
+// - 「还要多久」从评估时刻起、叠加后续计划服药一起推算（见 pk.timeToReachTarget）。
 
-import { store, formatDateTime, formatDuration } from './store.js';
-import { t } from './i18n.js';
+import { store } from './store.js';
 import { getTheme } from './theme.js';
 import {
   medianPkFor,
@@ -31,8 +31,7 @@ function medDoseShape(med) {
   };
 }
 
-// 收集某药在 beforeTs 之前的实际摄入（含用药历史生成的虚拟摄入），
-// 用于计算“当下残留药效”。
+// 收集某药在 beforeTs 之前的实际摄入，用于计算残留药效。
 // 注意匹配口径：药品对象用 id/name，剂量对象用 medicationId/name（旧记录可能没有 id）。
 function doseBelongsToMed(dose, med) {
   if (!dose || !med) return false;
@@ -55,14 +54,16 @@ function previousDosesFor(med, beforeTs) {
   return out;
 }
 
-// 计算某药在 recordTs 时刻的 ETE 信息；不满足触发条件时返回 null。
-export function computeEteForMed(med, recordTs) {
+// 计算某药在 atTs 时刻的 ETE 信息；不满足触发条件时返回 null。
+// 该药没有固定服药计划时不存在“稳态目标”，直接返回 null。
+export function computeEteForMed(med, atTs = Date.now()) {
   const theme = getTheme();
   if (theme.eteEnabled === false) return null;
   const thresholdPct = Number(theme.eteThresholdPercent);
   const pct = Number.isFinite(thresholdPct) && thresholdPct > 0 ? thresholdPct : 10;
   if (!med || !Array.isArray(med.schedule) || med.schedule.length === 0) return null;
   if (!(Number(med.doseAmount) > 0)) return null;
+  if (!Number.isFinite(atTs)) return null;
 
   const params = concentrationParamsFor(med, theme.bodyWeightKg);
   const pk = medianPkFor(med);
@@ -70,15 +71,17 @@ export function computeEteForMed(med, recordTs) {
   if (!targetInfo || !(targetInfo.value > 0)) return null;
 
   const triggerValue = targetInfo.value * (pct / 100);
-  const previous = previousDosesFor(med, recordTs);
-  const current = effectValueAt(previous, recordTs, params, pk) || 0;
+  const previous = previousDosesFor(med, atTs);
+  const current = effectValueAt(previous, atTs, params, pk) || 0;
   // 药效仍高于触发阈值：不需要提示
   if (current > triggerValue) return null;
 
-  // 从本次服药开始，叠加后续计划服药一起推算
+  // 从评估时刻起，叠加后续计划服药一起推算
   const shape = medDoseShape(med);
-  const startDose = { ...shape, timestamp: recordTs };
-  const planned = plannedIntakeTimes(med, recordTs, recordTs + LOOKAHEAD_MS)
+  const startDose = { ...shape, timestamp: atTs };
+  // 只追加评估时刻之后的计划摄入：此前的实际服药已计入 previous，不能重复叠加
+  const planned = plannedIntakeTimes(med, atTs, atTs + LOOKAHEAD_MS)
+    .filter(ts => ts > atTs)
     .map(ts => ({ ...shape, timestamp: ts }));
   const reach = timeToReachTarget({
     target: targetInfo.value,
@@ -87,13 +90,14 @@ export function computeEteForMed(med, recordTs) {
     previousDoses: previous,
     params,
     pk,
-    startTs: recordTs,
+    startTs: atTs,
     maxMs: LOOKAHEAD_MS
   });
   if (!reach) return null;
 
   return {
     med,
+    atTs,
     target: targetInfo.value,
     targetUnit: targetInfo.unit,
     concentration: targetInfo.concentration,
@@ -101,50 +105,18 @@ export function computeEteForMed(med, recordTs) {
     thresholdPct: pct,
     current,
     reachTs: reach.ts,
-    reachAt: reach.ts === null ? null : formatDateTime(reach.ts),
-    waitMs: reach.ts === null ? null : Math.max(0, reach.ts - recordTs),
+    waitMs: reach.ts === null ? null : Math.max(0, reach.ts - atTs),
     unreachable: reach.ts === null
   };
 }
 
-function formatValue(value) {
-  if (!Number.isFinite(value)) return '—';
-  if (Math.abs(value) >= 100) return value.toFixed(0);
-  if (Math.abs(value) >= 10) return value.toFixed(1);
-  if (Math.abs(value) >= 1) return value.toFixed(2);
-  return value.toFixed(3);
-}
-
-// 生成提示文案（多药时逐条列出）
-export function buildEteMessage(items) {
-  if (!items.length) return '';
-  const lines = items.map(item => {
-    const unit = item.targetUnit ? ` ${item.targetUnit}` : '';
-    const head = t('records.ete.line', {
-      name: item.med.name,
-      current: formatValue(item.current),
-      target: formatValue(item.target),
-      unit
-    });
-    const tail = item.unreachable
-      ? t('records.ete.unreachable')
-      : t('records.ete.eta', { duration: formatDuration(item.waitMs), time: item.reachAt });
-    return `${head}\n${tail}`;
-  });
-  return `${t('records.ete.title')}\n\n${lines.join('\n\n')}`;
-}
-
-// 记录服药后调用：对本次涉及的每种药检查 ETE，返回需要提示的条目。
-export function evaluateEteForDoses(doses, recordTs) {
-  const seen = new Set();
+// 为图表准备：对每种有服药计划的药品评估 ETE，返回需要显示的条目。
+// 只读；药品没有计划或无目标值时会被自然跳过。
+export function collectEteForChart(atTs = Date.now()) {
+  if (getTheme().eteEnabled === false) return [];
   const items = [];
-  (doses || []).forEach(d => {
-    const medId = d.medicationId;
-    if (!medId || seen.has(medId)) return;
-    seen.add(medId);
-    const med = store.data.meds.find(m => m.id === medId);
-    if (!med) return;
-    const info = computeEteForMed(med, recordTs);
+  store.data.meds.forEach(med => {
+    const info = computeEteForMed(med, atTs);
     if (info) items.push(info);
   });
   return items;

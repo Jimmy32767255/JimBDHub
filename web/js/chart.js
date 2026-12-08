@@ -845,6 +845,136 @@ function renderNowLine(container, base, colors, displayMinTime, displayMaxTime) 
   container.appendChild(nowGroup);
 }
 
+// ===== 启动 ETE 的图表标注 =====
+// 对每个「当前药效已低于目标阈值」的药品绘制三层信息：
+//   1) 目标浓度横虚线（带右侧文字标注）；
+//   2) 达标时刻竖虚线（在可视范围内才画）+ 顶部「≈N 后达标」文字；
+//   3) 线与文字附近的透明命中区，悬停/点击显示当前值、目标、预计时刻。
+function renderEteAnnotations(container, series, eteItems, base, colors, tooltip) {
+  if (!Array.isArray(eteItems) || !eteItems.length) return;
+  const group = createSVGElement('g', { class: 'ete-layer' });
+  const canHover = (ts) => {
+    const x = base.xFor(ts);
+    return x >= PADDING.left && x <= base.width - PADDING.right;
+  };
+
+  eteItems.forEach(item => {
+    const seriesEntry = series.find(s => s.medicationId === item.med.id || s.name === item.med.name);
+    if (!seriesEntry) return; // 该药在可视范围内没有曲线，画了也无从对照
+    const color = seriesEntry.color;
+    const yOf = seriesEntry.yEffectFor;
+    const unit = item.targetUnit || seriesEntry.valueUnit || '';
+
+    // 1) 目标浓度横线：整条贯穿内容区，便于对照曲线何时越过它
+    const targetY = yOf(item.target);
+    group.appendChild(createSVGElement('line', {
+      x1: PADDING.left, y1: targetY,
+      x2: base.width - PADDING.right, y2: targetY,
+      stroke: color, 'stroke-width': 1.5, 'stroke-dasharray': '2 4',
+      'stroke-opacity': 0.9, class: 'ete-target-line'
+    }));
+    const targetLabel = createSVGElement('text', {
+      x: base.width - PADDING.right - 4, y: targetY - 4,
+      'text-anchor': 'end', fill: ensureTextContrast(color, colors.bg), 'font-size': '10'
+    });
+    targetLabel.textContent = t('chart.ete.target', {
+      name: item.med.name,
+      value: formatEteValue(item.target),
+      unit
+    });
+    group.appendChild(targetLabel);
+
+    // 2) 达标时刻竖线 + 顶部文字（时刻落在当前视口内才有意义）
+    if (!item.unreachable && Number.isFinite(item.reachTs) && canHover(item.reachTs)) {
+      const rx = base.xFor(item.reachTs);
+      group.appendChild(createSVGElement('line', {
+        x1: rx, y1: PADDING.top, x2: rx, y2: base.height - PADDING.bottom,
+        stroke: color, 'stroke-width': 1.5, 'stroke-dasharray': '6 4',
+        'stroke-opacity': 0.85, class: 'ete-reach-line'
+      }));
+      const etaLabel = createSVGElement('text', {
+        x: rx, y: PADDING.top - 8, 'text-anchor': 'middle',
+        fill: ensureTextContrast(color, colors.bg), 'font-size': '10'
+      });
+      etaLabel.textContent = formatEteEta(item);
+      group.appendChild(etaLabel);
+    }
+
+    // 3) 命中区：竖线位置一条加粗透明线，悬停显示完整数值
+    const hitTs = item.unreachable ? null : item.reachTs;
+    if (hitTs && canHover(hitTs)) {
+      const rx = base.xFor(hitTs);
+      const hit = createSVGElement('line', {
+        x1: rx, y1: PADDING.top, x2: rx, y2: base.height - PADDING.bottom,
+        stroke: 'transparent', 'stroke-width': 16, class: 'ete-hit'
+      });
+      hit.style.pointerEvents = 'stroke';
+      hit.style.cursor = 'pointer';
+      group.appendChild(hit);
+      bindEteTooltip(hit, item, unit);
+    }
+    // 目标横线也可悬停（达标时刻在视口外时，用户仍能查看数值）
+    const targetHit = createSVGElement('line', {
+      x1: PADDING.left, y1: targetY,
+      x2: base.width - PADDING.right, y2: targetY,
+      stroke: 'transparent', 'stroke-width': 12, class: 'ete-hit'
+    });
+    targetHit.style.pointerEvents = 'stroke';
+    targetHit.style.cursor = 'pointer';
+    group.appendChild(targetHit);
+    bindEteTooltip(targetHit, item, unit);
+  });
+
+  container.appendChild(group);
+
+  function bindEteTooltip(el, item, unit) {
+    const show = (clientX, clientY) => {
+      if (!tooltip) return;
+      const wrap = container.parentElement;
+      const rows = [
+        `<div style="font-weight:600;">${t('chart.ete.title', { name: item.med.name })}</div>`,
+        `<div>${t('chart.ete.current', { value: formatEteValue(item.current), unit })}</div>`,
+        `<div>${t('chart.ete.targetRow', { value: formatEteValue(item.target), unit })}</div>`,
+        `<div>${item.unreachable ? t('chart.ete.unreachable') : t('chart.ete.etaRow', { duration: formatDurationCompact(item.waitMs), time: formatDateTime(item.reachTs) })}</div>`
+      ];
+      tooltip.innerHTML = rows.join('');
+      tooltip.classList.add('visible');
+      const wrapRect = wrap.getBoundingClientRect();
+      positionTooltip(wrap, tooltip,
+        (clientX - wrapRect.left) / getUIScaleRatio(),
+        (clientY - wrapRect.top) / getUIScaleRatio());
+    };
+    const hide = () => {
+      if (tooltip) tooltip.classList.remove('visible');
+    };
+    el.addEventListener('mouseenter', e => show(e.clientX, e.clientY));
+    el.addEventListener('mousemove', e => show(e.clientX, e.clientY));
+    el.addEventListener('mouseleave', hide);
+    el.addEventListener('touchstart', e => {
+      const touch = e.touches[0];
+      if (touch) show(touch.clientX, touch.clientY);
+    }, { passive: true });
+    el.addEventListener('touchend', hide, { passive: true });
+    el.addEventListener('touchcancel', hide, { passive: true });
+  }
+}
+
+// 数值格式化：与浓度/剂量质量的量级自适应，避免长小数挤满图面
+function formatEteValue(value) {
+  if (!Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  if (abs >= 100) return value.toFixed(0);
+  if (abs >= 10) return value.toFixed(1);
+  if (abs >= 1) return value.toFixed(2);
+  return value.toFixed(3);
+}
+
+// 达标时长文案：把毫秒换算成紧凑的「N 小时 M 分」，超过一天用「N 天」
+function formatEteEta(item) {
+  if (item.unreachable) return t('chart.ete.unreachableShort');
+  return t('chart.ete.etaShort', { duration: formatDurationCompact(item.waitMs) });
+}
+
 // 十字线组（竖线 + 横线）
 function createCrosshair(container, colors, base) {
   const group = createSVGElement('g', { class: 'crosshair', display: 'none' });
@@ -1287,7 +1417,7 @@ export function renderMoodChart(records, container, tooltip, legendContainer, op
 }
 // ===================== 药效图 =====================
 export function renderEffectChart(doses, container, tooltip, legendContainer, options = {}) {
-  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime, markerDoses = null, depletionData = [], showDoseDiff = false } = options;
+  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime, markerDoses = null, depletionData = [], showDoseDiff = false, eteItems = [] } = options;
   const theme = getTheme();
   const colors = chartColors(theme);
 
@@ -1471,6 +1601,9 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
       legendContainer.appendChild(item);
     }
   });
+
+  // 启动 ETE 标注：目标浓度横线 + 达标时刻竖线 + 图内文字（悬停看详情）
+  renderEteAnnotations(container, series, eteItems, base, colors, tooltip);
 
   // 右侧比例尺悬停/长按：横向实线 + 各药浓度
   const scaleCrosshair = createSVGElement('g', { class: 'scale-crosshair', display: 'none' });
