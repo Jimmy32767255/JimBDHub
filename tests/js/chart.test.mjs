@@ -1,0 +1,200 @@
+// chart.js 可测部分：剂量提取、有效剂量合成、单剂药效终点、共享时间窗口。
+// 断言依据：chart.js 头部约定与 pkEffect / effectEndTime 的解析式。
+// 纯渲染函数（renderXxxChart）需要真实 DOM/SVG 布局，不在本套件覆盖；它们由 contracts 测试做导入契约校验。
+
+import { installDom } from './dom-stub.mjs';
+installDom();
+
+const chart = await import('../../web/js/chart.js');
+const { store } = await import('../../web/js/store.js');
+const { equal, closeTo, ok, greater, less, deepEqual } = await import('./assert.mjs');
+
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+
+function reset() {
+  store.clearAll();
+  store.data.medGroups = [];
+}
+
+export const name = 'chart';
+
+export const tests = [
+  {
+    name: 'extractDoses 展平记录中的剂量并带上记录时间与备注',
+    fn() {
+      const records = [
+        { timestamp: 1000, note: '早', doses: [{ name: 'A', amount: 1 }] },
+        { timestamp: 2000, doses: [{ name: 'B', amount: 2 }, { name: 'C', amount: 3 }] },
+        { timestamp: 3000 }
+      ];
+      const doses = chart.extractDoses(records);
+      equal(doses.length, 3);
+      equal(doses[0].timestamp, 1000);
+      equal(doses[0].note, '早');
+      equal(doses[1].amount, 2);
+      equal(doses[2].name, 'C');
+    }
+  },
+  {
+    name: 'extractDoses 空记录返回空数组',
+    fn() {
+      deepEqual(chart.extractDoses([]), []);
+    }
+  },
+  {
+    name: 'getEffectiveDoses 合并实际剂量与选项中的预测剂量',
+    fn() {
+      reset();
+      const records = [{ timestamp: 1000, doses: [{ name: 'A', amount: 1 }] }];
+      const projected = [{ name: 'A', amount: 1, timestamp: 5000 }];
+      const doses = chart.getEffectiveDoses(records, { projectedDoses: projected });
+      // 无用药历史时不应生成虚拟剂量
+      equal(doses.length, 2);
+      equal(doses.filter(d => d.historical).length, 0);
+    }
+  },
+  {
+    name: 'getEffectiveDoses 无 medHistory 时不产生历史虚拟摄入',
+    fn() {
+      reset();
+      store.data.medHistory = [];
+      const doses = chart.getEffectiveDoses([{ timestamp: 1000, doses: [{ name: 'A', amount: 1 }] }]);
+      equal(doses.length, 1);
+    }
+  },
+  {
+    name: 'effectEndTime 峰值后按半衰期衰减到阈值的时间可解析计算',
+    fn() {
+      reset();
+      // amount=1, dosePerTablet=100 → mass=100；从峰值起衰减到 0.01 需 halfLife*log2(100/0.01) 小时
+      const dose = {
+        amount: 1, dosePerTablet: 100, timestamp: 0,
+        peakMaxHours: 2, halfLifeMaxHours: 12
+      };
+      const end = chart.effectEndTime(dose, 0.01);
+      const expectedHours = 2 + 12 * Math.log(100 / 0.01) / Math.LN2;
+      closeTo(end, expectedHours * HOUR, 1);
+    }
+  },
+  {
+    name: 'effectEndTime 质量不超过阈值时退化为峰值时间点',
+    fn() {
+      reset();
+      const dose = {
+        amount: 0.00001, dosePerTablet: 1, timestamp: 0,
+        peakMaxHours: 3, halfLifeMaxHours: 12
+      };
+      const end = chart.effectEndTime(dose, 0.01);
+      equal(end, 3 * HOUR);
+    }
+  },
+  {
+    name: 'effectEndTime 半衰期非法时也退化为峰值时间点',
+    fn() {
+      reset();
+      const dose = {
+        amount: 1, dosePerTablet: 100, timestamp: 0,
+        peakMaxHours: 4, halfLifeMaxHours: 0
+      };
+      equal(chart.effectEndTime(dose, 0.01), 4 * HOUR);
+    }
+  },
+  {
+    name: 'computeChartDisplayRange 无数据时仍返回有限区间',
+    fn() {
+      const range = chart.computeChartDisplayRange([], [], []);
+      ok(Number.isFinite(range.displayMinTime));
+      ok(Number.isFinite(range.displayMaxTime));
+      greater(range.displayMaxTime, range.displayMinTime);
+    }
+  },
+  {
+    name: 'computeChartDisplayRange 显式 displayRange 保持给定上下界并含前后留白',
+    fn() {
+      const min = 10 * DAY;
+      const max = 11 * DAY;
+      const range = chart.computeChartDisplayRange([], [], [], [], {
+        displayRange: { min, max }
+      });
+      // 默认前后各留白 6 小时
+      equal(range.displayMinTime, min - 6 * HOUR);
+      equal(range.displayMaxTime, max + 6 * HOUR);
+    }
+  },
+  {
+    name: 'computeChartDisplayRange displayRange 可关闭留白',
+    fn() {
+      const min = 10 * DAY;
+      const max = 11 * DAY;
+      const range = chart.computeChartDisplayRange([], [], [], [], {
+        displayRange: { min, max, padStart: false, padEnd: false }
+      });
+      equal(range.displayMinTime, min);
+      equal(range.displayMaxTime, max);
+    }
+  },
+  {
+    name: 'computeChartDisplayRange 覆盖睡眠与事件的极值',
+    fn() {
+      const base = 10 * DAY;
+      const range = chart.computeChartDisplayRange(
+        [{ timestamp: base + HOUR }],
+        [{ startTime: base, endTime: base + 8 * HOUR }],
+        [{ timestamp: base + 9 * HOUR }]
+      );
+      equal(range.displayMinTime, base - 6 * HOUR);
+      equal(range.displayMaxTime, base + 9 * HOUR + 6 * HOUR);
+    }
+  },
+  {
+    name: 'computeChartDisplayRange 超长区间按 30 天上限截断并保留最新端',
+    fn() {
+      const base = 1000 * DAY;
+      const range = chart.computeChartDisplayRange(
+        [{ timestamp: base }, { timestamp: base + 200 * DAY }],
+        [], []
+      );
+      less(range.displayMaxTime - range.displayMinTime, 30 * DAY + 1);
+      closeTo(range.displayMaxTime, base + 200 * DAY + 6 * HOUR, 2);
+    }
+  },
+  {
+    name: 'computeChartDisplayRange 药效衰减延伸窗口但不越过 padEnd 允许的未来上限',
+    fn() {
+      reset();
+      const base = 5000 * DAY;
+      const dose = {
+        timestamp: base,
+        amount: 1,
+        dosePerTablet: 100,
+        peakMaxHours: 2,
+        halfLifeMaxHours: 12
+      };
+      const range = chart.computeChartDisplayRange(
+        [{ timestamp: base }], [], [], [dose]
+      );
+      const end = chart.effectEndTime(dose, chart.EFFECT_VISIBLE_THRESHOLD);
+      // 显示上界应至少覆盖药效可见终点
+      greater(range.displayMaxTime, end - 1);
+      // 且不超过数据最大时间 + 7 天（允许的未来窗口）
+      less(range.displayMaxTime, base + 7 * DAY + 1);
+    }
+  },
+  {
+    name: 'setChartSyncEnabled 与 registerChartWrap 幂等且不抛错',
+    fn() {
+      chart.setChartSyncEnabled(true);
+      chart.setChartSyncEnabled(false);
+      const fakeWrap = {
+        scrollLeft: 0,
+        listeners: {},
+        addEventListener(type, fn) { this.listeners[type] = fn; }
+      };
+      chart.registerChartWrap(fakeWrap);
+      ok(typeof fakeWrap.listeners.scroll === 'function');
+      // 重复注册不应重复绑定或抛错
+      chart.registerChartWrap(fakeWrap);
+    }
+  }
+];

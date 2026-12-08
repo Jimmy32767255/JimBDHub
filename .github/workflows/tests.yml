@@ -1,0 +1,60 @@
+name: Tests
+
+# 全功能自动化测试：Python 侧（pytest 直接执行）+ 前端 JS 侧（通过 pytest 调用 Node 运行器）。
+# 任意 push / PR 到主要分支都会运行；也可在 Actions 页面手动触发。
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+      - master
+  pull_request:
+    branches:
+      - dev
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 覆盖旧系统 Python；3.12 覆盖当前主流版本
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          # 与开发环境主版本一致；JS 套件只用内置 ESM，不需要 npm 依赖
+          node-version: "20"
+
+      - name: 安装 pytest
+        run: |
+          python -m pip install --upgrade pip
+          # cryptography 仅用于与纯 Python 实现互通的测试；缺失时测试会自动跳过该部分
+          python -m pip install pytest cryptography
+
+      - name: 运行全部测试
+        run: python -m pytest -q
+
+      - name: 上报失败摘要
+        if: failure()
+        run: python -m pytest -q --tb=short 2>&1 | tail -60
