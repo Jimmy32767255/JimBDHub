@@ -346,6 +346,48 @@ function migrateMedGroup(g) {
   };
 }
 
+// 深拷贝 store.data 的数组结构，用于 init 前快照未落盘的内存变更。
+function snapshotData(data) {
+  return {
+    records: data.records.map(r => ({ ...r })),
+    meds: data.meds.map(m => ({ ...m, boards: Array.isArray(m.boards) ? m.boards.map(b => ({ ...b })) : m.boards })),
+    logs: data.logs.map(l => ({ ...l })),
+    sleeps: data.sleeps.map(s => ({ ...s })),
+    events: data.events.map(e => ({ ...e })),
+    medHistory: data.medHistory.map(h => ({ ...h })),
+    medGroups: data.medGroups.map(g => ({ ...g, items: Array.isArray(g.items) ? g.items.map(i => ({ ...i })) : g.items }))
+  };
+}
+
+// 把 init 前产生的内存变更合并进已从磁盘载入的数据：
+// 同一 id 以内存版本为准（用户/小部件刚做过修改），其余按 id 追加。
+// 这样既保留磁盘上的历史数据，也不丢失任何新增记录。
+function mergePendingData(target, pending) {
+  for (const key of ['records', 'meds', 'logs', 'sleeps', 'events', 'medHistory', 'medGroups']) {
+    const incoming = pending[key] || [];
+    if (!incoming.length) continue;
+    const base = Array.isArray(target[key]) ? target[key] : [];
+    const index = new Map(base.map(item => [item && item.id, item]));
+    for (const item of incoming) {
+      if (item && item.id && index.has(item.id)) {
+        const at = base.indexOf(index.get(item.id));
+        if (at >= 0) base[at] = item;
+        index.set(item.id, item);
+      } else if (!item || !item.id || !index.has(item.id)) {
+        base.push(item);
+        if (item && item.id) index.set(item.id, item);
+      }
+    }
+    target[key] = base;
+  }
+  for (const key of ['records', 'sleeps', 'events']) {
+    if (Array.isArray(target[key])) {
+      target[key].sort((a, b) => (a.timestamp ?? a.startTime ?? 0) - (b.timestamp ?? b.startTime ?? 0));
+    }
+  }
+  if (Array.isArray(target.logs)) target.logs.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+}
+
 function migrateRecord(r, medMap, keepCompat = false) {
   let rec = r;
   // 旧格式：情绪记录中同时包含单条服药信息。
@@ -385,6 +427,14 @@ export const store = {
   listeners: [],
   // 最后一次数据变更的原因，供自动备份等订阅者读取以生成更友好的文件名
   lastMutation: { reason: 'Init' },
+
+  // 数据是否已从 localStorage 载入完成。
+  // 冷启动时外部入口（桌面小部件注入 __widgetAddSleep、Syncthing 同步回调）
+  // 可能早于 store.init() 执行；此时 data 还是空数组，直接 persist 会把
+  // 用户全部数据覆盖为空。未就绪期间的写入先在内存中累积并标记 pendingPersist，
+  // 由 init() 载入磁盘数据后再统一落盘，既不丢新记录也不覆盖旧数据。
+  initialized: false,
+  pendingPersist: false,
 
   // 是否已启用加密（localStorage 明文标记）
   hasPassword() {
@@ -557,6 +607,11 @@ export const store = {
   },
 
   async init() {
+    // 未就绪期间的写入（小部件注入/同步回调/用户操作）只存在于内存并被标记 pendingPersist。
+    // 载入磁盘数据前先快照这些增量，避免 init 用磁盘快照覆盖它们。
+    const pendingChanges = this.pendingPersist ? snapshotData(this.data) : null;
+    this.pendingPersist = false;
+    this.initialized = false;
     let raw;
     if (this.hasPassword()) {
       if (!this.isUnlocked()) {
@@ -590,7 +645,10 @@ export const store = {
       if (Array.isArray(raw.medColors) && raw.medColors.length) {
         setTheme({ medColors: undefined }, 'Internal');
       }
+      if (pendingChanges) mergePendingData(this.data, pendingChanges);
+      this.initialized = true;
       await this.persist();
+      this.finishInitialization();
       return;
     }
 
@@ -602,11 +660,28 @@ export const store = {
     this.data.sleeps = raw.sleeps;
     this.data.events = raw.events;
     this.data.medGroups = (raw.medGroups || []).map(migrateMedGroup).filter(Boolean);
+    if (pendingChanges) mergePendingData(this.data, pendingChanges);
+    this.initialized = true;
     // 补写版本标记，避免下次启动误判为旧格式
     await this.persist();
+    this.finishInitialization();
+  },
+
+  // 载入完成：通知宿主端数据已就绪，可以安全注入小部件记录/同步回调。
+  // 必须放在 init() 末尾，早于数据载入就通知会让注入写入空数据并覆盖磁盘。
+  // 这里不额外 notify：app.js 在 await init() 后紧接 continueInit() 会完整重绘，
+  // 宿主注入的新记录也会在订阅建立后各自触发一次通知。
+  finishInitialization() {
+    notifyHostReady();
   },
 
   async persist() {
+    // 数据尚未从磁盘载入（冷启动竞态）：此时 data 只是空壳，落盘会把用户全部数据清零。
+    // 只记录“有待落盘变更”，由 init() 载入磁盘数据、合并这些内存增量后统一落盘。
+    if (!this.initialized) {
+      this.pendingPersist = true;
+      return Promise.resolve();
+    }
     // 加密写入是异步的，而 CRUD 调用点多为同步调用（不 await）。
     // 用队列保证写入按调用顺序串行完成，避免旧快照后写入覆盖新数据。
     if (!this._persistChain) this._persistChain = Promise.resolve();
@@ -1014,6 +1089,11 @@ export const store = {
     this.data.events = [];
     this.data.medHistory = [];
     this.data.medGroups = [];
+    // 用户明确要求清空是唯一允许在载入完成前落盘的操作：
+    // 升级失败的分支会 clearAll 后 continueInit，若被就绪守卫拦下，
+    // 下次启动仍会读到无法升级的旧数据而陷入循环。
+    this.initialized = true;
+    this.pendingPersist = false;
     this.persist();
     this.notify('ClearAll');
   },
@@ -1078,6 +1158,21 @@ export const store = {
 
 };
 
+// 通知宿主端（Android WebView / pywebview）数据已载入就绪。
+// 只在 store.init() 完成后调用一次：早于载入就通知，宿主会把小部件记录注入空数据，
+// 从而导致全部历史数据被覆盖（用户反馈的“只剩一条新增睡眠记录”）。
+function notifyHostReady() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.onWidgetReady === 'function') {
+      window.AndroidBridge.onWidgetReady();
+    }
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.onWidgetReady === 'function') {
+      window.pywebview.api.onWidgetReady();
+    }
+  } catch { /* 宿主桥异常不影响数据层 */ }
+}
+
 if (typeof window !== 'undefined') {
   window.__widgetAddSleep = (sleep) => {
     store.addSleep({
@@ -1087,14 +1182,6 @@ if (typeof window !== 'undefined') {
       note: sleep.note || t('records.widgetNote') || 'Widget'
     });
   };
-
-  if (window.AndroidBridge && typeof window.AndroidBridge.onWidgetReady === 'function') {
-    window.AndroidBridge.onWidgetReady();
-  }
-
-  if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.onWidgetReady === 'function') {
-    window.pywebview.api.onWidgetReady();
-  }
 }
 
 export function formatDateTime(ts) {

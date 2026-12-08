@@ -80,6 +80,9 @@ class MainActivity : AppCompatActivity() {
 
     private var pageLoaded = false
     private var widgetRecordsReady = false
+    // 前端 store 是否已完成数据载入（由 AndroidBridge.onWidgetReady 置位）。
+    // 只有置位后才允许注入待同步睡眠记录，否则会写入未载入的空数据。
+    private var storeReady = false
 
     // Markdown 等文本导出的待写入内容
     private var pendingExportText: String? = null
@@ -258,17 +261,18 @@ class MainActivity : AppCompatActivity() {
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
 
-        if (intent?.getBooleanExtra(EXTRA_FROM_WIDGET, false) == true) {
-            widgetRecordsReady = true
-        }
+        // 注意：不能在这里直接置 widgetRecordsReady。页面此时刚 loadUrl，
+        // 前端 store.init() 尚未载入数据，提前注入会把未载入的空数据写回并清空用户数据。
+        // 统一由前端 store 载入完成后调用 AndroidBridge.onWidgetReady() 再注入。
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // 同上：仅记录来源；注入时机由 store 就绪回调决定。
         if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false)) {
             widgetRecordsReady = true
-            if (pageLoaded) {
+            if (pageLoaded && storeReady) {
                 syncWidgetRecords()
             }
         }
@@ -292,7 +296,10 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 pageLoaded = true
-                if (widgetRecordsReady) {
+                // 不在此处直接注入：onPageFinished 只表示主文档加载完，
+                // 前端 store 可能仍在异步载入（i18n + localStorage）。
+                // 页面重载后若 store 已就绪（例如解锁后刷新），则补一次注入。
+                if (storeReady && widgetRecordsReady) {
                     syncWidgetRecords()
                 }
             }
@@ -686,9 +693,6 @@ class MainActivity : AppCompatActivity() {
         if (syncFolderUri != null && syncFuture == null) {
             startSyncPolling()
         }
-        if (pageLoaded && widgetRecordsReady) {
-            syncWidgetRecords()
-        }
     }
 
     override fun onPause() {
@@ -709,6 +713,7 @@ class MainActivity : AppCompatActivity() {
 
     fun syncWidgetRecords() {
         if (!::webView.isInitialized) return
+        if (!storeReady) return
         val records = SleepWidgetHelper.consumePendingRecords(this)
         if (records.isEmpty()) {
             widgetRecordsReady = false
@@ -973,6 +978,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onWidgetReady() {
             runOnUiThread {
+                // 前端 store 已完成数据载入，此时注入才是安全的。
+                storeReady = true
                 widgetRecordsReady = true
                 if (pageLoaded) {
                     syncWidgetRecords()

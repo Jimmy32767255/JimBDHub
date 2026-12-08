@@ -127,7 +127,7 @@ function buildMarkdown(count) {
 
   lines.push(`## ${t('mdexport.section.records', { n: selected.length })}`);
   if (!selected.length) {
-    lines.push(t('mdexport.empty'));
+    lines.push(t('settings.mdexport.empty'));
   } else {
     lines.push(`| ${t('mdexport.col.time')} | ${t('mdexport.col.type')} | ${t('mdexport.col.detail')} |`);
     lines.push('|---|---|---|');

@@ -225,7 +225,12 @@ export function groupBoardsByBox(med, flat = false) {
       .map(([bi, list]) => ({ boxIndex: bi, boxed: false, label: null, boards: list }));
   }
   const groups = [];
-  for (let bi = 0; bi < Math.min(box, Math.ceil(boards.length / Math.max(1, per))); bi++) {
+  if (per <= 0) {
+    // 每盒板数未知（<=0）：全部属于第 1 盒，boxIndex 始终为 0。
+    // 若仍按 per=0 切分，会得到多个空组、所有板挤进末组，盒序号也会错位。
+    return [{ boxIndex: 0, boxed: true, label: null, boards: withIdx }];
+  }
+  for (let bi = 0; bi < Math.min(box, Math.ceil(boards.length / per)); bi++) {
     groups.push({
       boxIndex: bi,
       boxed: true,

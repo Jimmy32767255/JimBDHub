@@ -366,7 +366,7 @@ def validate_backup(data):
         return False
     if not isinstance(data.get("logs"), list):
         return False
-    for key in ("sleeps", "events", "medHistory"):
+    for key in ("sleeps", "events", "medHistory", "medGroups"):
         if key in data and not isinstance(data[key], list):
             return False
     if "language" in data and not isinstance(data["language"], str):
@@ -446,7 +446,10 @@ def expand_inputs(paths, mode):
             else:
                 candidates = sorted(set(p.glob("*.json")) | set(p.glob("*.enc")))
             for c in candidates:
-                key = str(c)
+                # 统一用绝对路径作去重键：目录分支原先用 str(c)（相对形式），
+                # 而文件分支用 str(p.resolve())，同一文件同时以「目录」和「文件」
+                # 参数出现时会重复入列，与 docstring 的「去重」承诺不符。
+                key = str(c.resolve())
                 if key not in seen:
                     seen.add(key)
                     files.append(c)

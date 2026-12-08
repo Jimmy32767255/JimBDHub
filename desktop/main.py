@@ -94,8 +94,39 @@ WIDGET_MIN_DURATION_MS = 60_000
 AUTO_BACKUP_PREFIX = "JimBDHub_AutoBackup_"
 
 
+def _auto_backup_sort_key(name: str):
+    """自动备份文件名的排序键：解析末尾时间戳，失败时回退。
+
+    文件名格式为 "{前缀}{reason}_{YYYYmmddHHMMSSmmm}.json"（毫秒共 3 位，总长 17）。
+    reason 由触发原因决定（DataChange / SimpleModeChange / SyncEnabled …），按整串
+    字典序排序会得到「DataChange < Old < SyncEnabled」这种与时间无关的顺序，导致
+    裁剪最旧备份时可能误删刚写入的文件。这里改为优先取时间戳，保证跨 reason 仍是
+    时间序。
+
+    返回 (分组, 时间戳, 名字)：分组 1=时间戳可解析，0=不可解析（异常文件名）。
+    不可解析项应始终排在可解析项之后，由调用方的升序/降序策略配合。
+    """
+    stem = name
+    if stem.startswith(AUTO_BACKUP_PREFIX):
+        stem = stem[len(AUTO_BACKUP_PREFIX):]
+    if stem.endswith(".json"):
+        stem = stem[:-5]
+    # 时间戳可能直接接在 reason 后（"..._20260101000000000"），
+    # 也可能是 "..._20260101_000000000"（日期与时间之间带下划线）。
+    tail = stem.rsplit("_", 1)[-1]
+    if len(tail) == 17 and tail.isdigit():
+        return (1, tail, name)
+    # 兼容 YYYYMMDD_HHMMSSmmm：去掉日期与时间间的下划线后为 17 位数字
+    if "_" in stem:
+        compact = stem.rsplit("_", 2)[-2:]
+        if len(compact) == 2 and len(compact[0]) == 8 and compact[0].isdigit() \
+                and len(compact[1]) == 9 and compact[1].isdigit():
+            return (1, compact[0] + compact[1], name)
+    return (0, "", name)
+
+
 def _list_auto_backups(folder: Path) -> list:
-    """列出备份文件夹中按名字倒序（最新在前）的自动备份文件信息。"""
+    """列出备份文件夹中按时间倒序（最新在前）的自动备份文件信息。"""
     if not folder.is_dir():
         return []
     backups = []
@@ -111,7 +142,15 @@ def _list_auto_backups(folder: Path) -> list:
             )
         except OSError:
             continue
-    backups.sort(key=lambda b: b["name"], reverse=True)
+    # 排序目标：可解析时间戳的在前且按时间倒序（最新在前），不可解析的垫底。
+    # 先按名字排一次保证确定性，再按「分组 -1×时间戳」升序：
+    # 分组 1=可解析 → -1 在前；时间戳取负 → 越大越靠前。
+    def _order(b):
+        group, stamp, name = _auto_backup_sort_key(b["name"])
+        return (-group, tuple(-ord(c) for c in stamp), name)
+
+    backups.sort(key=lambda b: b["name"])
+    backups.sort(key=_order)
     return backups
 
 
@@ -580,9 +619,11 @@ class DesktopBridge:
             (folder / name).write_text(json_string, encoding="utf-8")
             trimmed = []
             limit = max(1, int(max_count))
-            backups = sorted(_list_auto_backups(folder), key=lambda b: b["name"])
-            over = len(backups) - limit
-            for b in backups[:over]:
+            # _list_auto_backups 已按「文件名末尾时间戳」倒序（最新在前）。
+            # 超出上限时从列表尾部（最旧）开始裁剪，避免按整串字典序误删刚写入的文件。
+            backups = _list_auto_backups(folder)
+            over = max(0, len(backups) - limit)
+            for b in backups[len(backups) - over:] if over else []:
                 try:
                     (folder / b["name"]).unlink()
                     trimmed.append(b["name"])

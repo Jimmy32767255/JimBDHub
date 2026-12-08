@@ -27,7 +27,7 @@ def validate_backup(data):
         return False
     if not isinstance(data.get("logs"), list):
         return False
-    for key in ("sleeps", "events", "medHistory"):
+    for key in ("sleeps", "events", "medHistory", "medGroups"):
         if key in data and not isinstance(data[key], list):
             return False
     if "language" in data and not isinstance(data["language"], str):
