@@ -1761,28 +1761,40 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
     legendContainer.appendChild(doseLegend);
   }
 
-  // ===== 服药计划对照：计划点、配对连线与未服/加服标记 =====
+  // ===== 服药计划对照：计划点、配对连线与未服标记 =====
+  // 布局要点（早前版本连线「时隐时现、只剩一条贴图顶的短蓝斜线」的根因）：
+  //   1) 计划/实际菱形都在同一个顶部通道上，连线必须画在与之对齐的固定轨道，
+  //      不能挂在离图顶几像素的位置，否则会脱离菱形、像凭空出现的断线；
+  //   2) 只要配对两端**任一端**在当前视口内就画全线，不能因为另一端在视口外
+  //      就整条丢弃——放大到局部时连线会突然「不显示」；
+  //   3) 未服用标记不能画成贴图顶的短斜杠：与计划菱形重叠、又是负向蓝色，
+  //      极易被误读成断掉的连线。改为计划菱形正下方的小圆点。
   if (diffPlan) {
     const diffGroup = createSVGElement('g', { class: 'dose-diff-layer' });
     const POINT_SIZE = 4;
+    // 顶部标记通道：计划/实际菱形中心 y
+    const MARK_Y = PADDING.top + 10;
+    // 连线轨道：菱形下方。需与「未服用」圆点（MARK_Y + POINT_SIZE + 6）拉开距离，
+    // 否则两者会叠在同一高度、看起来像一团杂点。
+    const LINK_Y = MARK_Y + POINT_SIZE + 14;
 
     diffPlan.meds.forEach(plan => {
       const medId = plan.med.id || plan.med.name;
       const color = (plan.med.color) || medColor(0, plan.med.id);
-      const seriesEntry = series.find(s => (s.medicationId || s.name) === medId);
-      const yOf = seriesEntry ? seriesEntry.yEffectFor : null;
+      const xOf = ts => base.xFor(ts);
       const inView = ts => {
-        const x = base.xFor(ts);
+        const x = xOf(ts);
         return x >= PADDING.left && x <= base.width - PADDING.right;
       };
+      // 任一端在视口内即需要绘制（另一端可能落在视口外）
+      const touchesView = (a, b) => inView(a) || inView(b);
 
       // 计划摄入点：空心虚线菱形
       plan.planned.forEach(d => {
         if (!inView(d.timestamp)) return;
-        const x = base.xFor(d.timestamp);
-        const y = PADDING.top + 10;
+        const x = xOf(d.timestamp);
         diffGroup.appendChild(createSVGElement('polygon', {
-          points: `${x},${y - POINT_SIZE} ${x + POINT_SIZE},${y} ${x},${y + POINT_SIZE} ${x - POINT_SIZE},${y}`,
+          points: `${x},${MARK_Y - POINT_SIZE} ${x + POINT_SIZE},${MARK_Y} ${x},${MARK_Y + POINT_SIZE} ${x - POINT_SIZE},${MARK_Y}`,
           fill: 'none',
           stroke: color,
           'stroke-width': 1.5,
@@ -1791,38 +1803,52 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
         }));
       });
 
-      // 配对连线：从计划点连到实际点，横向偏移即服药时间误差
+      // 配对连线：水平线段连接计划时刻与实际时刻，长度即时间误差
       plan.pairs.forEach(pair => {
-        const px = base.xFor(pair.planned.timestamp);
-        const ax = base.xFor(pair.actual.timestamp);
-        if (!inView(pair.planned.timestamp) && !inView(pair.actual.timestamp)) return;
-        if (Math.abs(ax - px) < 1) return; // 时间完全一致时无需连线
-        const linkY = PADDING.top + 10 + POINT_SIZE + 3;
-        const timeDiffMin = Math.round((pair.actual.timestamp - pair.planned.timestamp) / 60000);
+        const pTs = pair.planned.timestamp;
+        const aTs = pair.actual.timestamp;
+        if (!touchesView(pTs, aTs)) return;
+        const px = xOf(pTs);
+        const ax = xOf(aTs);
+        const timeDiffMin = Math.round((aTs - pTs) / 60000);
+        // 时间一致时无误差可示；但短偏差在低缩放下只有 1~3px，肉眼几乎看不见，
+        // 因此不足 MIN_LINK_PX 时把连线两端对称拉开到最小可见宽度（仅影响画法，
+        // 悬停显示的分钟数仍是真实值）。
+        if (Math.abs(ax - px) < 0.5) return;
+        const MIN_LINK_PX = 10;
+        const mid = (px + ax) / 2;
+        const half = Math.max(Math.abs(ax - px) / 2, MIN_LINK_PX / 2);
+        const drawPx = ax >= px ? mid - half : mid + half;
+        const drawAx = ax >= px ? mid + half : mid - half;
 
         // 浓度差：在「实际服药时刻」比较按计划应达到的残留药效与实际残留药效
-        const atTs = pair.actual.timestamp;
-        const plannedBefore = plan.planned.filter(d => d.timestamp < atTs);
-        const actualBefore = plan.actualList.filter(d => d.timestamp < atTs);
-        const plannedLevel = medianLevelAt(plannedBefore, atTs, plan);
-        const actualLevel = medianLevelAt(actualBefore, atTs, plan);
+        const plannedBefore = plan.planned.filter(d => d.timestamp < aTs);
+        const actualBefore = plan.actualList.filter(d => d.timestamp < aTs);
+        const plannedLevel = medianLevelAt(plannedBefore, aTs, plan);
+        const actualLevel = medianLevelAt(actualBefore, aTs, plan);
         const levelDiff = actualLevel === null || plannedLevel === null ? null : actualLevel - plannedLevel;
 
-        const link = createSVGElement('line', {
-          x1: px, y1: linkY, x2: ax, y2: linkY,
-          stroke: color,
-          'stroke-width': 1.5,
-          'stroke-opacity': 0.7,
+        diffGroup.appendChild(createSVGElement('line', {
+          x1: drawPx, y1: LINK_Y, x2: drawAx, y2: LINK_Y,
+          stroke: color, 'stroke-width': 1.5, 'stroke-opacity': 0.75,
           class: 'dose-diff-link'
+        }));
+
+        // 两端各画一条短竖线，把连线与菱形在视觉上连成一组
+        [[px, pTs, 'planned'], [ax, aTs, 'actual']].forEach(([x, ts, kind]) => {
+          if (!inView(ts)) return;
+          diffGroup.appendChild(createSVGElement('line', {
+            x1: x, y1: MARK_Y + POINT_SIZE,
+            x2: x, y2: LINK_Y,
+            stroke: color, 'stroke-width': 1, 'stroke-opacity': 0.45,
+            class: `dose-diff-tick dose-diff-tick-${kind}`
+          }));
         });
-        diffGroup.appendChild(link);
 
         // 透明加粗命中区：细线不便鼠标悬停/手指点击
         const hit = createSVGElement('line', {
-          x1: px, y1: linkY, x2: ax, y2: linkY,
-          stroke: 'transparent',
-          'stroke-width': 14,
-          class: 'dose-diff-hit'
+          x1: drawPx, y1: LINK_Y, x2: drawAx, y2: LINK_Y,
+          stroke: 'transparent', 'stroke-width': 14, class: 'dose-diff-hit'
         });
         hit.style.pointerEvents = 'stroke';
         hit.style.cursor = 'pointer';
@@ -1832,8 +1858,8 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
           const unit = plan.params ? plan.params.unit : '';
           const rows = [
             `<div style="font-weight:600;">${t('chart.diff.title', { name: plan.med.name })}</div>`,
-            `<div>${t('chart.diff.planned')}: ${formatDateTime(pair.planned.timestamp)}</div>`,
-            `<div>${t('chart.diff.actual')}: ${formatDateTime(pair.actual.timestamp)}</div>`,
+            `<div>${t('chart.diff.planned')}: ${formatDateTime(pTs)}</div>`,
+            `<div>${t('chart.diff.actual')}: ${formatDateTime(aTs)}</div>`,
             `<div>${t('chart.diff.time')}: ${formatSigned(timeDiffMin, t('chart.diff.minuteShort'))}</div>`
           ];
           if (levelDiff !== null) {
@@ -1859,25 +1885,21 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
         hit.addEventListener('touchcancel', hideDiff, { passive: true });
       });
 
-      // 漏服标记：计划点上方画一小段红色斜线，悬停提示「未服用」
+      // 未服用：计划菱形正下方一个实心小点（不再是与菱形重叠的斜杠）
       plan.missed.forEach(d => {
         if (!inView(d.timestamp)) return;
-        const x = base.xFor(d.timestamp);
-        const y = PADDING.top + 10 - POINT_SIZE - 4;
-        const mark = createSVGElement('line', {
-          x1: x - 3, y1: y + 3, x2: x + 3, y2: y - 3,
-          stroke: colors.negative,
-          'stroke-width': 1.5,
+        const x = xOf(d.timestamp);
+        const missY = MARK_Y + POINT_SIZE + 6;
+        diffGroup.appendChild(createSVGElement('circle', {
+          cx: x, cy: missY, r: 2.5,
+          fill: colors.negative, stroke: colors.bg, 'stroke-width': 1,
           class: 'dose-marker-missed'
+        }));
+        const hit = createSVGElement('circle', {
+          cx: x, cy: missY, r: 9,
+          fill: 'transparent', class: 'dose-diff-hit'
         });
-        diffGroup.appendChild(mark);
-        const hit = createSVGElement('line', {
-          x1: x, y1: y, x2: x, y2: y,
-          stroke: 'transparent',
-          'stroke-width': 16,
-          class: 'dose-diff-hit'
-        });
-        hit.style.pointerEvents = 'stroke';
+        hit.style.pointerEvents = 'all';
         hit.style.cursor = 'pointer';
         diffGroup.appendChild(hit);
         const showMissed = (clientX, clientY) => {
