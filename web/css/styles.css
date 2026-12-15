@@ -1712,6 +1712,10 @@ html.no-animations *::after {
   outline: none;
 }
 .records-custom-range input[type="date"]:focus { border-color: var(--theme-accent); }
+#logs-custom-range {
+  margin-left: 16px;
+  margin-right: 16px;
+}
 .records-range-separator {
   color: var(--theme-text-muted);
   padding-bottom: 10px;
