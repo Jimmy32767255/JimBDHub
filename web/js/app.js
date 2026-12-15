@@ -69,6 +69,7 @@ const showForwardCheckbox = document.getElementById('show-forward');
 const syncScrollCheckbox = document.getElementById('sync-scroll');
 const scrollLockCheckbox = document.getElementById('chart-scroll-lock');
 const showDoseDiffCheckbox = document.getElementById('show-dose-diff');
+const autoMoodRangeCheckbox = document.getElementById('auto-mood-range');
 
 const BASE_PX_PER_HOUR = 12;
 const MIN_PX_PER_HOUR = 3;
@@ -795,6 +796,16 @@ function initNavigation() {
       saveSyncScroll(syncScrollCheckbox.checked);
       setChartSyncEnabled(syncScrollCheckbox.checked);
     });
+  }
+  if (autoMoodRangeCheckbox) {
+    const updateAutoMoodRange = theme => {
+      autoMoodRangeCheckbox.checked = theme.autoMoodRange !== false;
+    };
+    autoMoodRangeCheckbox.addEventListener('change', () => {
+      setTheme({ autoMoodRange: autoMoodRangeCheckbox.checked }, 'ChartStyleChange');
+    });
+    updateAutoMoodRange(getTheme());
+    subscribeTheme(updateAutoMoodRange);
   }
 }
 

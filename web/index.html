@@ -96,7 +96,15 @@
           <div class="charts-grid" id="charts-grid">
             <div class="card chart-panel" id="mood-chart-panel">
               <div class="card-header">
-                <h3 data-i18n="chart.moodTitle">情绪</h3>
+                <div class="chart-title-row">
+                  <h3 data-i18n="chart.moodTitle">情绪</h3>
+                  <div class="chart-title-toggles">
+                    <label class="chart-checkbox">
+                      <input type="checkbox" id="auto-mood-range" checked>
+                      <span data-i18n="chart.autoMoodRange">范围自适应</span>
+                    </label>
+                  </div>
+                </div>
                 <div class="chart-legend" id="mood-legend"></div>
               </div>
               <div class="chart-wrap" id="mood-chart-wrap">
@@ -644,13 +652,6 @@
                 <span data-i18n="settings.appearance.connectMoodDots">连接情绪数据点</span>
               </label>
               <small class="form-hint" data-i18n="settings.appearance.connectMoodDotsHint">开启后将在情绪记录点之间绘制连线；关闭时仅显示离散点，更真实地反映未记录时段的未知情绪。</small>
-            </div>
-            <div class="setting-group">
-              <label class="checkbox-field">
-                <input type="checkbox" id="auto-mood-range" checked>
-                <span data-i18n="settings.chart.autoMoodRange">情绪图自动范围</span>
-              </label>
-              <small class="form-hint" data-i18n="settings.chart.autoMoodRangeHint">开启后情绪图纵轴按当前视图数据自动缩放，波动较小时更易看清；关闭后固定为 -10~+10</small>
             </div>
             <div class="setting-group">
               <h4 data-i18n="settings.appearance.themeColors">界面主题</h4>

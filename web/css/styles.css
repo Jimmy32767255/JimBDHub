@@ -625,6 +625,7 @@ textarea::placeholder {
   padding: 6px 20px;
 }
 .chart-strip-panel .chart-empty-overlay { font-size: 12px; }
+.chart-title-row,
 .effect-title-row {
   display: inline-flex;
   align-items: center;

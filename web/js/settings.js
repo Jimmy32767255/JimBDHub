@@ -586,22 +586,6 @@ function bindConnectMoodDotsControl() {
   subscribeTheme(updateUIFromTheme);
 }
 
-function bindAutoMoodRangeControl() {
-  const checkbox = document.getElementById('auto-mood-range');
-  if (!checkbox) return;
-
-  function updateUIFromTheme(theme) {
-    checkbox.checked = theme.autoMoodRange !== false;
-  }
-
-  checkbox.addEventListener('change', () => {
-    setTheme({ autoMoodRange: checkbox.checked }, 'ChartStyleChange');
-  });
-
-  updateUIFromTheme(getTheme());
-  subscribeTheme(updateUIFromTheme);
-}
-
 function bindEffectPerMedPagesControl() {
   const checkbox = document.getElementById('effect-per-med-pages');
   if (!checkbox) return;
@@ -1661,7 +1645,6 @@ export function initSettings() {
   bindFormatControls();
   bindConnectMoodDotsControl();
   bindEffectPerMedPagesControl();
-  bindAutoMoodRangeControl();
   bindAutoMedLogControl();
   bindEteControls();
   bindDepletionReminderDaysControl();
