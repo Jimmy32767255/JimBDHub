@@ -2444,8 +2444,13 @@ html.no-animations *::after {
 }
 
 /* 关于页 */
+#about-view.view-active {
+  display: flex;
+}
 .about-card {
+  width: 100%;
   max-width: 560px;
+  margin: auto;
 }
 .about-hero {
   display: flex;
