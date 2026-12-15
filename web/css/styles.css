@@ -632,6 +632,22 @@ textarea::placeholder {
   min-width: 0;
   flex-wrap: wrap;
 }
+.chart-title-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.chart-title-toggles .chart-checkbox {
+  gap: 4px;
+  font-size: 12px;
+  color: var(--theme-text-muted);
+}
+.chart-title-toggles .chart-checkbox input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+}
 .effect-pager {
   display: inline-flex;
   align-items: center;
