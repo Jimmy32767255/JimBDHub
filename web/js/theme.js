@@ -58,7 +58,6 @@ const DEFAULT_THEME = {
   sleepDisplayMode: 'bar',
   timeFormat: DEFAULT_TIME_FORMAT,
   depletionReminderDays: 3,
-  bodyWeightKg: 70,
   maxLoadedRecords: 100,
   dynamicAnimationSpeed: true,
   disableAnimations: false,
@@ -70,7 +69,7 @@ const DEFAULT_THEME = {
 };
 
 // 系统主题预设仅提供深/浅两套配色。应用系统主题（含启动跟随与配色变化时的重绘）
-// 只合并这些颜色键：不包含 uiScale/bodyWeightKg 等功能设置，也不包含曲线样式、
+// 只合并这些颜色键：不包含 uiScale 等功能设置，也不包含曲线样式、
 // 背景类型、睡眠显示方式等非配色外观开关，避免把用户其他设置一并重置。
 const SYSTEM_PRESETS = {
   dark: {

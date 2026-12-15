@@ -105,6 +105,17 @@
               </div>
             </div>
 
+            <div class="card chart-panel" id="weight-chart-panel">
+              <div class="card-header">
+                <h3 data-i18n="chart.weightTitle">体重</h3>
+                <div class="chart-legend" id="weight-legend"></div>
+              </div>
+              <div class="chart-wrap" id="weight-chart-wrap">
+                <svg id="weight-chart"></svg>
+                <div class="chart-tooltip" id="weight-chart-tooltip" aria-hidden="true"></div>
+              </div>
+            </div>
+
             <div class="card chart-panel" id="effect-chart-panel">
               <div class="card-header">
                 <h3 data-i18n="chart.effectTitle">药效</h3>
@@ -144,6 +155,10 @@
             <label class="chart-checkbox">
               <input type="checkbox" id="show-mood" checked>
               <span data-i18n="chart.showMood">情绪</span>
+            </label>
+            <label class="chart-checkbox">
+              <input type="checkbox" id="show-weight" checked>
+              <span data-i18n="chart.showWeight">体重</span>
             </label>
             <label class="chart-checkbox">
               <input type="checkbox" id="show-effect" checked>
@@ -266,6 +281,7 @@
                 <button type="button" class="form-tab active" data-form="mood" data-i18n="records.formTabs.mood">情绪</button>
                 <button type="button" class="form-tab" data-form="medication" data-i18n="records.formTabs.medication">服药</button>
                 <button type="button" class="form-tab" data-form="sleep" data-i18n="records.formTabs.sleep">睡眠</button>
+                <button type="button" class="form-tab" data-form="weight" data-i18n="records.formTabs.weight">体重</button>
                 <button type="button" class="form-tab" data-form="event" data-i18n="records.formTabs.event">事件</button>
               </div>
             </div>
@@ -424,6 +440,31 @@
                 <button type="submit" class="btn btn-primary" data-i18n="records.eventForm.save">保存事件</button>
               </div>
             </form>
+            <form id="weight-form" class="record-form" hidden>
+              <input type="hidden" id="weight-id">
+              <div class="form-row">
+                <label class="form-field">
+                  <span class="form-label" data-i18n="records.weightForm.time">时间</span>
+                  <input type="datetime-local" id="weight-time" required>
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="form-field">
+                  <span class="form-label" data-i18n="records.weightForm.value">体重（kg）</span>
+                  <input type="number" id="weight-value" min="20" max="300" step="0.1" required>
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="form-field">
+                  <span class="form-label" data-i18n="records.weightForm.note">备注</span>
+                  <textarea id="weight-note" rows="2" data-i18n-placeholder="records.moodForm.notePlaceholder" placeholder="记录当下的身体感受、睡眠、事件等"></textarea>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" id="weight-cancel" data-i18n="common.cancel">取消</button>
+                <button type="submit" class="btn btn-primary" data-i18n="records.weightForm.save">保存体重记录</button>
+              </div>
+            </form>
             <form id="sleep-form" class="record-form" hidden>
               <input type="hidden" id="sleep-id">
               <div class="form-row two-col">
@@ -497,6 +538,7 @@
                   <option value="all" data-i18n="records.history.type.all">全部类型</option>
                   <option value="mood" data-i18n="records.formTabs.mood">情绪</option>
                   <option value="medication" data-i18n="records.formTabs.medication">服药</option>
+                  <option value="weight" data-i18n="records.formTabs.weight">体重</option>
                   <option value="sleep" data-i18n="records.formTabs.sleep">睡眠</option>
                   <option value="event" data-i18n="records.formTabs.event">事件</option>
                 </select>
@@ -813,9 +855,7 @@
               <small class="form-hint" data-i18n="settings.meds.eteThresholdHint">药效低于「目标 × 该百分比」时触发提示，默认 10%</small>
             </div>
             <div class="setting-group">
-              <h4 data-i18n="settings.meds.bodyWeight">体重</h4>
-              <label class="form-field u-max-w-100"><input type="number" id="body-weight-kg" min="20" max="300" step="0.5"></label>
-              <small class="form-hint" data-i18n="settings.meds.bodyWeightHint">用于按个体体重换算分布容积，使血药浓度曲线与治疗窗更准确（默认 70 kg）</small>
+              <small class="form-hint" id="body-weight-latest-hint" data-i18n="settings.meds.bodyWeightLatest"></small>
             </div>
             <div class="setting-group">
               <h4 data-i18n="settings.meds.depletionReminderDays">耗尽提醒提前天数</h4>

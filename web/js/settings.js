@@ -1,4 +1,4 @@
-import { store } from './store.js';
+import { store, latestBodyWeightKg } from './store.js';
 import { platform } from './platform.js';
 import { t, setLanguage, getLanguage, getLanguagePreference, setLanguagePreference, subscribe, updateDOM } from './i18n.js';
 import {
@@ -645,22 +645,16 @@ function bindEteControls() {
   subscribeTheme(updateUIFromTheme);
 }
 
-function bindBodyWeightControl() {
-  const input = document.getElementById('body-weight-kg');
-  if (!input) return;
-
-  function updateUIFromTheme(theme) {
-    input.value = theme.bodyWeightKg ?? 70;
+function bindBodyWeightHint() {
+  const hint = document.getElementById('body-weight-latest-hint');
+  if (!hint) return;
+  function update() {
+    hint.dataset.i18nParams = JSON.stringify({ weight: latestBodyWeightKg() });
+    hint.textContent = t('settings.meds.bodyWeightLatest', { weight: latestBodyWeightKg() });
   }
-
-  input.addEventListener('change', () => {
-    const value = Math.max(20, Math.min(300, Number(input.value) || 70));
-    setTheme({ bodyWeightKg: value }, 'MedSettingsChange');
-    input.value = String(value);
-  });
-
-  updateUIFromTheme(getTheme());
-  subscribeTheme(updateUIFromTheme);
+  store.subscribe(update);
+  subscribe(update);
+  update();
 }
 
 function bindSimpleModeControls() {
@@ -1654,7 +1648,7 @@ export function initSettings() {
   bindAutoMedLogControl();
   bindEteControls();
   bindDepletionReminderDaysControl();
-  bindBodyWeightControl();
+  bindBodyWeightHint();
   bindSimpleModeControls();
   bindMedHistoryControls();
   bindEncryptionControls();

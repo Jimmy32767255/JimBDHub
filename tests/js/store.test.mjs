@@ -6,7 +6,7 @@ import { installDom } from './dom-stub.mjs';
 installDom();
 
 const storeMod = await import('../../web/js/store.js');
-const { store, getMaxLoadedRecords, formatDateTime, formatDate, generateId } = storeMod;
+const { store, getMaxLoadedRecords, formatDateTime, formatDate, generateId, latestBodyWeightKg, DEFAULT_BODY_WEIGHT_KG } = storeMod;
 const { equal, ok, deepEqual, closeTo, atLeast } = await import('./assert.mjs');
 
 function reset() {
@@ -220,6 +220,29 @@ export const tests = [
       const ts = new Date(2026, 2, 7, 9, 5, 0).getTime();
       equal(formatDateTime(ts), '2026-03-07 09:05');
       equal(formatDate(ts), '2026-03-07');
+    }
+  },
+  {
+    name: 'latestBodyWeightKg 取最新体重记录，无记录回退 70kg',
+    fn() {
+      reset();
+      equal(latestBodyWeightKg(), 70);
+      equal(DEFAULT_BODY_WEIGHT_KG, 70);
+      store.addRecord({ timestamp: 1000, type: 'weight', value: 65.5 });
+      store.addRecord({ timestamp: 3000, type: 'weight', value: 68 });
+      store.addRecord({ timestamp: 2000, type: 'mood', value: 2 });
+      store.addRecord({ timestamp: 4000, type: 'weight', value: 0 });
+      store.addRecord({ timestamp: 5000, type: 'weight', value: 61 });
+      equal(latestBodyWeightKg(), 61);
+    }
+  },
+  {
+    name: 'buildBackup 包含体重记录（沿用 records 数组）',
+    fn() {
+      reset();
+      store.addRecord({ timestamp: 1000, type: 'weight', value: 72.5 });
+      const b = store.buildBackup();
+      ok(b.records.some(r => r.type === 'weight' && r.value === 72.5));
     }
   },
   {

@@ -1,5 +1,5 @@
 import { store, getMaxLoadedRecords, updateSamplingRate } from './store.js';
-import { renderMoodChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
+import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
 import { initMeds, predictDepletion } from './meds.js';
 import { collectEteForChart } from './ete.js';
 import { initRecords } from './records.js';
@@ -30,6 +30,12 @@ const chartViews = {
     legend: document.getElementById('mood-legend'),
     panel: document.getElementById('mood-chart-panel')
   },
+  weight: {
+    svg: document.getElementById('weight-chart'),
+    tooltip: document.getElementById('weight-chart-tooltip'),
+    legend: document.getElementById('weight-legend'),
+    panel: document.getElementById('weight-chart-panel')
+  },
   effect: {
     svg: document.getElementById('effect-chart'),
     tooltip: document.getElementById('effect-chart-tooltip'),
@@ -55,6 +61,7 @@ const menuToggle = document.getElementById('menu-toggle');
 
 const SIDEBAR_COLLAPSED_KEY = 'jimbdhub_sidebar_collapsed';
 const showMoodCheckbox = document.getElementById('show-mood');
+const showWeightCheckbox = document.getElementById('show-weight');
 const showEffectCheckbox = document.getElementById('show-effect');
 const showSleepCheckbox = document.getElementById('show-sleep');
 const showEventsCheckbox = document.getElementById('show-events');
@@ -213,7 +220,7 @@ function saveSyncScroll(value) {
 }
 
 // 概览页四个视图显隐开关的默认状态（与 HTML 中默认勾选保持一致）
-const DEFAULT_VIEW_VISIBILITY = { mood: true, effect: true, sleep: true, events: true };
+const DEFAULT_VIEW_VISIBILITY = { mood: true, weight: true, effect: true, sleep: true, events: true };
 
 function loadViewVisibility() {
   try {
@@ -223,6 +230,7 @@ function loadViewVisibility() {
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_VIEW_VISIBILITY };
     return {
       mood: parsed.mood !== false,
+      weight: parsed.weight !== false,
       effect: parsed.effect !== false,
       sleep: parsed.sleep !== false,
       events: parsed.events !== false
@@ -241,6 +249,7 @@ function saveViewVisibility(value) {
 function persistViewVisibility() {
   saveViewVisibility({
     mood: showMoodCheckbox.checked,
+    weight: showWeightCheckbox.checked,
     effect: showEffectCheckbox.checked,
     sleep: showSleepCheckbox.checked,
     events: showEventsCheckbox.checked
@@ -276,7 +285,7 @@ function filterDataForPage(records, sleeps, events, page, globalRange) {
   // 边界记录（上一页最后一条 / 下一页第一条）用于保持曲线跨页斜率连续。
   // 只允许情绪记录：服药记录没有 value 字段，混入曲线会产生 NaN 坐标，
   // 而 SVG 对含 NaN 的路径整条不渲染，导致开启“连接情绪数据点”后曲线完全消失。
-  const isMoodBoundary = r => r.type !== 'medication' && Number.isFinite(r.value);
+  const isMoodBoundary = r => r.type !== 'medication' && r.type !== 'weight' && Number.isFinite(r.value);
   const prevRecord = records
     .filter(isMoodBoundary)
     .filter(r => r.timestamp < pageStart)
@@ -500,12 +509,14 @@ function drawChart() {
   const chartOptions = { pxPerHour: currentPxPerHour, ...displayRange };
 
   const showMood = showMoodCheckbox.checked;
+  const showWeight = showWeightCheckbox.checked;
   const showEffect = showEffectCheckbox.checked;
   const showSleep = showSleepCheckbox.checked;
   const showEvents = showEventsCheckbox.checked;
 
   // 面板显隐（隐藏时清空内容，重新显示时再渲染）
   chartViews.mood.panel.classList.toggle('hidden', !showMood);
+  chartViews.weight.panel.classList.toggle('hidden', !showWeight);
   chartViews.effect.panel.classList.toggle('hidden', !showEffect);
   chartViews.sleep.panel.classList.toggle('hidden', !showSleep);
   chartViews.events.panel.classList.toggle('hidden', !showEvents);
@@ -518,6 +529,13 @@ function drawChart() {
   } else {
     chartViews.mood.svg.innerHTML = '';
     chartViews.mood.legend.innerHTML = '';
+  }
+
+  if (showWeight) {
+    renderWeightChart(pageData.records, chartViews.weight.svg, chartViews.weight.tooltip, chartViews.weight.legend, chartOptions);
+  } else {
+    chartViews.weight.svg.innerHTML = '';
+    chartViews.weight.legend.innerHTML = '';
   }
 
   if (showEffect) {
@@ -549,7 +567,7 @@ function drawChart() {
 
   // 滚动与十字线同步接线
   setChartSyncEnabled(syncScrollCheckbox.checked);
-  ['mood', 'effect', 'sleep', 'events'].forEach(key => {
+  ['mood', 'weight', 'effect', 'sleep', 'events'].forEach(key => {
     registerChartWrap(chartViews[key].svg.parentElement);
   });
 
@@ -637,6 +655,10 @@ function initNavigation() {
 
   // 复选框控制图表显示（同时持久化显示状态）
   showMoodCheckbox.addEventListener('change', () => {
+    persistViewVisibility();
+    drawChart();
+  });
+  showWeightCheckbox.addEventListener('change', () => {
     persistViewVisibility();
     drawChart();
   });
@@ -846,6 +868,7 @@ function continueInit() {
   // 恢复概览页视图显隐状态
   const viewVisibility = loadViewVisibility();
   showMoodCheckbox.checked = viewVisibility.mood;
+  showWeightCheckbox.checked = viewVisibility.weight;
   showEffectCheckbox.checked = viewVisibility.effect;
   showSleepCheckbox.checked = viewVisibility.sleep;
   showEventsCheckbox.checked = viewVisibility.events;

@@ -280,6 +280,11 @@ function upgradeData(data) {
   result.records.push(...legacyMedications);
 
   result.records = result.records.map(r => {
+    if (r && r.type === 'weight') {
+      const v = Number(r.value);
+      if (!Number.isFinite(v) || v <= 0) return r;
+      return { ...r, value: Math.round(v * 100) / 100 };
+    }
     if (Array.isArray(r.doses)) {
       return { ...r, doses: r.doses.map(d => normalizeDose(d, medMap)) };
     }

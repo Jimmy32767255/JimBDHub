@@ -9,7 +9,7 @@
 // - 「当前药效」指评估时刻之前体内残留的药效；
 // - 「还要多久」从评估时刻起、叠加后续计划服药一起推算（见 pk.timeToReachTarget）。
 
-import { store } from './store.js';
+import { store, latestBodyWeightKg } from './store.js';
 import { getTheme } from './theme.js';
 import {
   medianPkFor,
@@ -65,7 +65,7 @@ export function computeEteForMed(med, atTs = Date.now()) {
   if (!(Number(med.doseAmount) > 0)) return null;
   if (!Number.isFinite(atTs)) return null;
 
-  const params = concentrationParamsFor(med, theme.bodyWeightKg);
+  const params = concentrationParamsFor(med, latestBodyWeightKg());
   const pk = medianPkFor(med);
   const targetInfo = steadyStateDailyMean(med, { params, pk });
   if (!targetInfo || !(targetInfo.value > 0)) return null;

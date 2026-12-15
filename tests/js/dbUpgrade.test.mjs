@@ -131,6 +131,25 @@ export const tests = [
     }
   },
   {
+    name: 'runUpgrade 体重记录数值归一化到两位小数',
+    fn() {
+      const data = {
+        records: [{ timestamp: 1, type: 'weight', value: 66.666 }],
+        meds: [], logs: []
+      };
+      // 无旧格式时不升级；直接验证升级路径的体重归一化需触发升级
+      const legacy = {
+        records: [{ timestamp: 1, type: 'weight', value: 66.666 }, { timestamp: 2, value: 1, medicationName: 'x' }],
+        meds: [], logs: []
+      };
+      const r = db.runUpgrade(legacy);
+      equal(r.success, true);
+      const weight = r.data.records.find(x => x.type === 'weight');
+      equal(weight.value, 66.67);
+      ok(db.runUpgrade(data).success);
+    }
+  },
+  {
     name: 'CURRENT_DB_VERSION 为正整数',
     fn() {
       ok(Number.isInteger(db.CURRENT_DB_VERSION));

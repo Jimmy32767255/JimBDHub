@@ -1184,6 +1184,20 @@ if (typeof window !== 'undefined') {
   };
 }
 
+// 最新体重记录（kg）：用于药代动力学对 Vd/F 的换算。
+// 记录按时间戳排序；没有体重记录时回退默认 70 kg（与历史设置默认一致）。
+export const DEFAULT_BODY_WEIGHT_KG = 70;
+export function latestBodyWeightKg() {
+  let latest = null;
+  for (const r of store.data.records || []) {
+    if (!r || r.type !== 'weight') continue;
+    const v = Number(r.value);
+    if (!Number.isFinite(v) || v <= 0) continue;
+    if (latest === null || r.timestamp >= latest.timestamp) latest = r;
+  }
+  return latest ? Number(latest.value) : DEFAULT_BODY_WEIGHT_KG;
+}
+
 export function formatDateTime(ts) {
   const d = new Date(ts);
   const pad = n => String(n).padStart(2, '0');
@@ -1223,7 +1237,7 @@ export function formatQuantity(med) {
 // 采样率：仅统计情绪记录（mood），即"平均每日数据点数"（Dp/d）。
 // 时间跨度取首条与末条记录之间的天数，避免除以 0。
 function computeSamplingRate(records) {
-  const moodRecords = (records || []).filter(r => r.type !== 'medication');
+  const moodRecords = (records || []).filter(r => r.type !== 'medication' && r.type !== 'weight');
   if (moodRecords.length === 0) return null;
   const spanDays = Math.max(1, (moodRecords[moodRecords.length - 1].timestamp - moodRecords[0].timestamp) / DAY_MS);
   return moodRecords.length / spanDays;

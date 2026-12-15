@@ -37,6 +37,7 @@ function countStats() {
   return {
     mood: store.data.records.filter(r => r.type === 'mood').length,
     medication: store.data.records.filter(r => r.type === 'medication').length,
+    weight: store.data.records.filter(r => r.type === 'weight').length,
     sleep: store.data.sleeps.length,
     event: store.data.events.length
   };
@@ -56,6 +57,8 @@ function buildTimelineEntries() {
         .filter(Boolean)
         .join(', ');
       entries.push({ ts: r.timestamp, type: t('mdexport.medication'), detail: [doses, r.note].filter(Boolean).join('; ') });
+    } else if (r.type === 'weight') {
+      entries.push({ ts: r.timestamp, type: t('mdexport.weight', { v: r.value }), detail: r.note || '' });
     }
   });
   store.data.sleeps.forEach(s => {
@@ -139,14 +142,14 @@ function buildMarkdown(count) {
 }
 
 function getTotal(stats = countStats()) {
-  return stats.mood + stats.medication + stats.sleep + stats.event;
+  return stats.mood + stats.medication + stats.weight + stats.sleep + stats.event;
 }
 
 function updateHint(stats) {
   if (!totalHintEl) return;
   const total = getTotal(stats);
   const count = Math.min(Math.max(1, Number(countInput.value) || total), total || 1);
-  totalHintEl.textContent = `${t('settings.mdexport.totalHint', { total, mood: stats.mood, medication: stats.medication, sleep: stats.sleep, event: stats.event })} ${t('settings.mdexport.selectedHint', { count })}`;
+  totalHintEl.textContent = `${t('settings.mdexport.totalHint', { total, mood: stats.mood, medication: stats.medication, weight: stats.weight, sleep: stats.sleep, event: stats.event })} ${t('settings.mdexport.selectedHint', { count })}`;
 }
 
 function openModal() {

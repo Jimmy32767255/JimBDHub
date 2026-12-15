@@ -1,4 +1,4 @@
-import { store, formatDateTime, formatDuration } from './store.js';
+import { store, formatDateTime, formatDuration, latestBodyWeightKg } from './store.js';
 import { t } from './i18n.js';
 import { getTheme, DEFAULT_MED_COLORS, ensureTextContrast } from './theme.js';
 import { medianPkFor, pkShape, cmaxPerMass } from './pk.js';
@@ -244,7 +244,7 @@ function renderTherapeuticLabelsOverlay(wrap, labels, height) {
 }
 
 function isMoodRecord(r) {
-  return r.type !== 'medication';
+  return r.type !== 'medication' && r.type !== 'weight';
 }
 
 // 情绪记录必须带有有限数值：yFor(undefined) 会得到 NaN，
@@ -553,8 +553,7 @@ const MGL_PER_UNIT = { 'mg/L': 1, 'µg/mL': 1, 'ng/mL': 1000 };
 
 // 用户体重（kg），用于把 Vd(L/kg) 换算成个体 Vd(L)；默认 70 kg。
 function bodyWeightKg() {
-  const w = Number(getTheme().bodyWeightKg);
-  return Number.isFinite(w) && w > 0 ? w : 70;
+  return latestBodyWeightKg();
 }
 
 function readConcentrationParams(med) {
@@ -1414,6 +1413,148 @@ export function renderMoodChart(records, container, tooltip, legendContainer, op
 
   bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showMoodTooltip, hide: hideMoodTooltip });
   subscribeCrosshairSync(container, cross, showMoodTooltip, hideMoodTooltip, base);
+}
+// ===================== 体重图 =====================
+export function renderWeightChart(records, container, tooltip, legendContainer, options = {}) {
+  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime } = options;
+  const theme = getTheme();
+  const colors = chartColors(theme);
+  const uid = 'weight';
+  const wrap = container.parentElement;
+  const base = chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour);
+  if (legendContainer) legendContainer.innerHTML = '';
+
+  records = (records || [])
+    .filter(r => r && r.type === 'weight' && Number.isFinite(Number(r.value)))
+    .filter(r => r.timestamp >= displayMinTime && r.timestamp <= displayMaxTime)
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  if (records.length === 0) {
+    showChartEmpty(container, colors, t('chart.weightEmpty'));
+    return;
+  }
+
+  const values = records.map(r => Number(r.value));
+  let minV = Math.min(...values);
+  let maxV = Math.max(...values);
+  if (!Number.isFinite(minV) || !Number.isFinite(maxV)) {
+    showChartEmpty(container, colors, t('chart.weightEmpty'));
+    return;
+  }
+  // 自适应范围：单点或波动很小时保留最小可视半幅，避免曲线被压成一条线
+  const span = maxV - minV;
+  const minHalf = Math.max(0.5, Math.abs((minV + maxV) / 2) * 0.01);
+  if (span < 2 * minHalf) {
+    const mid = (maxV + minV) / 2;
+    minV = mid - minHalf;
+    maxV = mid + minHalf;
+  } else {
+    const pad = span * 0.12;
+    minV -= pad;
+    maxV += pad;
+  }
+  // 取整到 0.5kg 刻度范围，避免 y 轴标签出现长小数
+  minV = Math.floor(minV * 2) / 2;
+  maxV = Math.ceil(maxV * 2) / 2;
+  const range = Math.max(0.5, maxV - minV);
+  const yFor = v => PADDING.top + ((maxV - v) / range) * base.chartH;
+
+  const gridGroup = createSVGElement('g', { class: 'grid' });
+  const yLabels = [];
+  const tickCount = 5;
+  for (let i = 0; i < tickCount; i++) {
+    const v = maxV - (i / (tickCount - 1)) * range;
+    const y = yFor(v);
+    gridGroup.appendChild(createSVGElement('line', {
+      x1: PADDING.left, y1: y, x2: base.width - PADDING.right, y2: y,
+      stroke: theme.neutralColor, 'stroke-width': 1, 'stroke-dasharray': '4 4'
+    }));
+    const labelVal = Math.round(v * 10) / 10;
+    yLabels.push({ value: `${labelVal}`, y });
+  }
+  container.appendChild(gridGroup);
+  renderYAxisOverlay(wrap, 'left', yLabels, colors.textMuted, base.height);
+
+  renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour);
+  renderNowLine(container, base, colors, displayMinTime, displayMaxTime);
+
+  const lineColor = colors.accent;
+  const clipId = `weight-area-clip-${uid}`;
+  const clip = createSVGElement('clipPath', { id: clipId });
+  clip.appendChild(createSVGElement('rect', { x: PADDING.left, y: PADDING.top, width: base.chartW, height: base.chartH }));
+  container.appendChild(clip);
+
+  if (records.length > 1) {
+    let d = `M ${base.xFor(records[0].timestamp)} ${yFor(Number(records[0].value))}`;
+    records.slice(1).forEach(r => {
+      d += ` L ${base.xFor(r.timestamp)} ${yFor(Number(r.value))}`;
+    });
+    container.appendChild(createSVGElement('path', {
+      d, fill: 'none', stroke: lineColor, 'stroke-width': 2.5,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'clip-path': `url(#${clipId})`
+    }));
+  }
+
+  records.forEach(r => {
+    const x = base.xFor(r.timestamp);
+    const y = yFor(Number(r.value));
+    const circle = createSVGElement('circle', {
+      cx: x, cy: y, r: 5, fill: lineColor, stroke: colors.bg, 'stroke-width': 2, class: 'chart-point'
+    });
+    container.appendChild(circle);
+  });
+
+  if (legendContainer) {
+    const legend = document.createElement('span');
+    legend.className = 'legend-item';
+    legend.innerHTML = `<i class="dot" style="background:${lineColor}"></i><span>${t('chart.tooltip.weight')} (kg)</span>`;
+    legendContainer.appendChild(legend);
+  }
+
+  const cross = createCrosshair(container, colors, base);
+  let activePoint = null;
+  function hideTooltip() {
+    cross.group.setAttribute('display', 'none');
+    tooltip.classList.remove('visible');
+    if (activePoint) { activePoint.setAttribute('r', 5); activePoint = null; }
+  }
+  function showTooltip(ts) {
+    let snapped = ts;
+    let nearest = null;
+    let minDiff = Infinity;
+    records.forEach(r => {
+      const diff = Math.abs(r.timestamp - ts);
+      if (diff < minDiff) { minDiff = diff; nearest = r; }
+    });
+    cross.group.setAttribute('display', 'block');
+    if (nearest) {
+      const pxDist = Math.abs(base.xFor(nearest.timestamp) - base.xFor(ts));
+      if (pxDist <= 24) snapped = nearest.timestamp;
+    }
+    const x = base.xFor(snapped);
+    cross.vLine.setAttribute('x1', x);
+    cross.vLine.setAttribute('x2', x);
+    if (!nearest || Math.abs(base.xFor(nearest.timestamp) - base.xFor(ts)) > 24) {
+      tooltip.classList.remove('visible');
+      return snapped;
+    }
+    let content = `<time>${formatDateTime(snapped)}</time>`;
+    content += `<div class="value">${t('chart.tooltip.weight')}: ${Number(nearest.value)} ${t('chart.weightUnit')}</div>`;
+    if (nearest.note) content += `<div class="note">${nearest.note}</div>`;
+    tooltip.innerHTML = content;
+    tooltip.classList.add('visible');
+    positionTooltip(wrap, tooltip, base.padLeft + x - wrap.scrollLeft, base.padTop + yFor(Number(nearest.value)));
+    return snapped;
+  }
+  const points = Array.from(container.querySelectorAll('.chart-point'));
+  points.forEach((pt, idx) => {
+    const r = records[idx];
+    if (!r) return;
+    pt.addEventListener('mouseenter', () => { activePoint = pt; pt.setAttribute('r', 8); showTooltip(r.timestamp); });
+    pt.addEventListener('mouseleave', hideTooltip);
+  });
+  bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showTooltip, hide: hideTooltip });
+  subscribeCrosshairSync(container, cross, showTooltip, hideTooltip, base);
 }
 // ===================== 药效图 =====================
 export function renderEffectChart(doses, container, tooltip, legendContainer, options = {}) {

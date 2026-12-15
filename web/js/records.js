@@ -69,6 +69,13 @@ const eventColorRow = document.getElementById('event-color-row');
 const eventAddReminderBtn = document.getElementById('event-add-reminder-btn');
 const eventCancelBtn = document.getElementById('event-cancel');
 
+const weightForm = document.getElementById('weight-form');
+const weightIdInput = document.getElementById('weight-id');
+const weightTimeInput = document.getElementById('weight-time');
+const weightValueInput = document.getElementById('weight-value');
+const weightNoteInput = document.getElementById('weight-note');
+const weightCancelBtn = document.getElementById('weight-cancel');
+
 const recordsSearchInput = document.getElementById('records-search');
 const recordsPeriodFilter = document.getElementById('records-period-filter');
 const recordsTypeFilter = document.getElementById('records-type-filter');
@@ -758,6 +765,8 @@ function itemText(item) {
     parts.push(d.note || '', String(d.quality || ''));
   } else if (item.kind === 'event') {
     parts.push(d.title || '', d.note || '');
+  } else if (item.kind === 'weight') {
+    parts.push(String(d.value), d.note || '');
   }
   return parts.join(' ').toLowerCase();
 }
@@ -773,10 +782,12 @@ function renderRecords() {
   const periodDays = periodValue === 'all' || periodValue === 'custom' ? null : Number(periodValue);
   const periodCutoff = periodDays ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : null;
 
-  const isMoodRecord = r => r.type !== 'medication';
+  const isMoodRecord = r => r.type !== 'medication' && r.type !== 'weight';
   const isMedicationRecord = r => r.type === 'medication';
+  const isWeightRecord = r => r.type === 'weight';
   let moodItems = store.data.records.filter(isMoodRecord).map(r => ({ kind: 'mood', data: r, time: r.timestamp }));
   let medicationItems = store.data.records.filter(isMedicationRecord).map(r => ({ kind: 'medication', data: r, time: r.timestamp }));
+  let weightItems = store.data.records.filter(isWeightRecord).map(r => ({ kind: 'weight', data: r, time: r.timestamp }));
   let sleepItems = store.data.sleeps.map(s => ({ kind: 'sleep', data: s, time: s.startTime }));
   let eventItems = store.data.events.map(e => ({ kind: 'event', data: e, time: e.timestamp }));
 
@@ -784,6 +795,7 @@ function renderRecords() {
   if (typeValue !== 'all') {
     moodItems = typeValue === 'mood' ? moodItems : [];
     medicationItems = typeValue === 'medication' ? medicationItems : [];
+    weightItems = typeValue === 'weight' ? weightItems : [];
     sleepItems = typeValue === 'sleep' ? sleepItems : [];
     eventItems = typeValue === 'event' ? eventItems : [];
   }
@@ -791,16 +803,18 @@ function renderRecords() {
   if (customRange) {
     moodItems = moodItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
     medicationItems = medicationItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
+    weightItems = weightItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
     sleepItems = sleepItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
     eventItems = eventItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
   } else if (periodCutoff) {
     moodItems = moodItems.filter(i => i.time >= periodCutoff);
     medicationItems = medicationItems.filter(i => i.time >= periodCutoff);
+    weightItems = weightItems.filter(i => i.time >= periodCutoff);
     sleepItems = sleepItems.filter(i => i.time >= periodCutoff);
     eventItems = eventItems.filter(i => i.time >= periodCutoff);
   }
 
-  let all = [...moodItems, ...medicationItems, ...sleepItems, ...eventItems].sort((a, b) => b.time - a.time);
+  let all = [...moodItems, ...medicationItems, ...weightItems, ...sleepItems, ...eventItems].sort((a, b) => b.time - a.time);
 
   // 采样率：当前筛选范围内情绪记录的平均每日数据点数（Dp/d）
   updateSamplingRate(document.getElementById('history-sampling-rate'), moodItems.map(i => i.data));
@@ -863,6 +877,19 @@ function renderRecords() {
           <button class="btn btn-danger" data-action="delete" data-id="${r.id}">${t('common.delete')}</button>
         </footer>
       `;
+    } else if (item.kind === 'weight') {
+      const r = item.data;
+      el.innerHTML = `
+        <header>
+          <span class="value-badge neutral">${Number(r.value)} kg</span>
+          <time>${formatDateTime(r.timestamp)}</time>
+        </header>
+        ${r.note ? `<p class="note">${r.note}</p>` : ''}
+        <footer>
+          <button class="btn btn-icon" data-action="edit" data-id="${r.id}">${t('common.edit')}</button>
+          <button class="btn btn-danger" data-action="delete" data-id="${r.id}">${t('common.delete')}</button>
+        </footer>
+      `;
     } else if (item.kind === 'sleep') {
       const s = item.data;
       const { total, asleep } = calcSleepDuration(s);
@@ -914,6 +941,58 @@ function hasDuplicateRecord(timestamp, excludeId, isMedication) {
     (r.type === 'medication') === isMedication &&
     Math.abs(r.timestamp - timestamp) < 60000
   );
+}
+
+function hasDuplicateWeight(timestamp, excludeId) {
+  return store.data.records.some(r =>
+    r.id !== excludeId &&
+    r.type === 'weight' &&
+    Math.abs(r.timestamp - timestamp) < 60000
+  );
+}
+
+function resetWeightForm() {
+  if (!weightForm) return;
+  weightForm.reset();
+  weightIdInput.value = '';
+  weightTimeInput.value = toDatetimeLocal(nowMinute());
+  weightNoteInput.value = '';
+}
+
+function editWeightRecord(record) {
+  weightIdInput.value = record.id;
+  weightTimeInput.value = toDatetimeLocal(record.timestamp);
+  weightValueInput.value = record.value;
+  weightNoteInput.value = record.note || '';
+  switchForm('weight');
+}
+
+async function handleWeightSubmit(e) {
+  e.preventDefault();
+  const value = Number(weightValueInput.value);
+  if (!Number.isFinite(value) || value < 20 || value > 300) {
+    await showAlert(t('records.validation.weightRange'));
+    return;
+  }
+  const timestamp = new Date(weightTimeInput.value).getTime();
+  if (!Number.isFinite(timestamp)) return;
+  if (hasDuplicateWeight(timestamp, weightIdInput.value)) {
+    await showAlert(t('records.validation.duplicateWeight'));
+    return;
+  }
+  const payload = {
+    timestamp,
+    value,
+    note: weightNoteInput.value.trim(),
+    type: 'weight'
+  };
+  if (weightIdInput.value) {
+    store.updateRecord(weightIdInput.value, payload);
+  } else {
+    store.addRecord(payload);
+    await notifyAdded('records.toast.addedWeight');
+  }
+  resetWeightForm();
 }
 
 async function notifyAdded(key) {
@@ -1121,6 +1200,7 @@ function switchForm(name) {
   });
   moodForm.hidden = name !== 'mood';
   medicationForm.hidden = name !== 'medication';
+  weightForm.hidden = name !== 'weight';
   sleepForm.hidden = name !== 'sleep';
   eventForm.hidden = name !== 'event';
 }
@@ -1166,6 +1246,9 @@ function refreshCurrentTimes() {
   if (!medicationIdInput.value && medicationForm && !medicationForm.hidden) {
     setMedicationFormTimestamp(nowMinute());
   }
+  if (weightForm && !weightIdInput.value && !weightForm.hidden) {
+    weightTimeInput.value = toDatetimeLocal(nowMinute());
+  }
   if (!eventIdInput.value && !eventForm.hidden) {
     eventTimeInput.value = toDatetimeLocal(nowMinute());
   }
@@ -1179,6 +1262,7 @@ function initRecords() {
   initMemo();
   setMoodFormTimestamp(nowMinute());
   resetMedicationForm();
+  resetWeightForm();
   applySimpleModeUI();
   updateRangeOutputs();
 
@@ -1224,6 +1308,9 @@ function initRecords() {
     const btn = e.target.closest('.remove-interruption');
     if (btn) btn.closest('.interruption-row').remove();
   });
+
+  weightCancelBtn?.addEventListener('click', resetWeightForm);
+  weightForm?.addEventListener('submit', handleWeightSubmit);
 
   eventCancelBtn.addEventListener('click', resetEventForm);
   eventForm.addEventListener('submit', handleEventSubmit);
@@ -1288,6 +1375,16 @@ function initRecords() {
       } else if (action === 'delete') {
         if (await showConfirm(t('records.confirm.deleteMedication'))) {
           adjustStockForDoses(record.doses || [], 'records.moodForm.doseDeleteLogNote', 1);
+          store.deleteRecord(id);
+        }
+      }
+    } else if (kind === 'weight') {
+      const record = store.data.records.find(r => r.id === id);
+      if (!record) return;
+      if (action === 'edit') {
+        editWeightRecord(record);
+      } else if (action === 'delete') {
+        if (await showConfirm(t('records.confirm.deleteWeight'))) {
           store.deleteRecord(id);
         }
       }

@@ -114,6 +114,22 @@ export const tests = [
     }
   },
   {
+    name: '体重记录导出数值与单位',
+    async fn() {
+      reset();
+      store.data.records.push({
+        timestamp: new Date(2026, 0, 1, 7, 0, 0).getTime(),
+        type: 'weight',
+        value: 66.5,
+        note: '晨起'
+      });
+      const out = await exportMarkdown();
+      ok(out.text.includes('66.5'));
+      ok(out.text.includes('kg'));
+      ok(out.text.includes('晨起'));
+    }
+  },
+  {
     name: '睡眠记录导出时长（1 位小数）',
     async fn() {
       reset();
