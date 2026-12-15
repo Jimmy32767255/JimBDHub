@@ -1715,9 +1715,6 @@ html.no-animations *::after {
 #logs-custom-range {
   margin: 4px 16px 8px;
 }
-#logs-custom-range[hidden] {
-  display: none;
-}
 .records-range-separator {
   color: var(--theme-text-muted);
   padding-bottom: 10px;
