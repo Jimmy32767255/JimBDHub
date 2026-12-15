@@ -13,8 +13,8 @@ android {
         applicationId = "org.jimmy.bdhub"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "V1.5.0R"
+        versionCode = 8
+        versionName = "V2.0.0R"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
