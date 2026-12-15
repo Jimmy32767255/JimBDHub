@@ -621,7 +621,7 @@ textarea::placeholder {
 }
 .chart-strip-panel .card-header h3 { font-size: 15px; }
 .chart-strip-panel .chart-wrap.chart-strip-wrap {
-  height: 86px;
+  height: 102px;
   padding: 6px 20px;
 }
 .chart-strip-panel .chart-empty-overlay { font-size: 12px; }
@@ -2298,7 +2298,7 @@ html.no-animations *::after {
   }
   .card-header { padding: 14px 16px; }
   .chart-wrap { height: 260px; padding: 12px; overflow-x: auto; }
-  .chart-strip-panel .chart-wrap.chart-strip-wrap { height: 78px; padding: 4px 12px; }
+  .chart-strip-panel .chart-wrap.chart-strip-wrap { height: 92px; padding: 4px 12px; }
   .form-row.two-col, .form-row.three-col { grid-template-columns: 1fr; }
   .interruption-row { grid-template-columns: 1fr; }
   .sleep-bar { width: 100%; }
