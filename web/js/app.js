@@ -1,5 +1,5 @@
 import { store, getMaxLoadedRecords, updateSamplingRate } from './store.js';
-import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
+import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, listEffectMedKeys, filterDosesByMed, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
 import { initMeds, predictDepletion } from './meds.js';
 import { collectEteForChart } from './ete.js';
 import { initRecords } from './records.js';
@@ -83,6 +83,9 @@ const SYNC_SCROLL_KEY = 'jimbdhub_sync_scroll';
 const SHOW_DOSE_DIFF_KEY = 'jimbdhub_show_dose_diff';
 const VIEW_VISIBILITY_KEY = 'jimbdhub_chart_view_visibility';
 const PAGE_KEY = 'jimbdhub_chart_page';
+const EFFECT_MED_PAGE_KEY = 'jimbdhub_effect_med_page';
+let currentEffectMedIndex = null;
+let effectMedPages = [];
 const PAGE_SIZE_MS = MAX_MOOD_RANGE_MS;
 let currentPage = null;
 let totalPages = 1;
@@ -269,6 +272,50 @@ function savePage(page) {
   try { localStorage.setItem(PAGE_KEY, String(page)); } catch {}
 }
 
+function loadEffectMedPage() {
+  try {
+    const raw = localStorage.getItem(EFFECT_MED_PAGE_KEY);
+    if (raw === null) return null;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  } catch { return null; }
+}
+
+function saveEffectMedPage(index) {
+  try { localStorage.setItem(EFFECT_MED_PAGE_KEY, String(index)); } catch {}
+}
+
+function updateEffectPager() {
+  const pager = document.getElementById('effect-pager');
+  const info = document.getElementById('effect-page-info');
+  const prevBtn = document.getElementById('effect-prev');
+  const nextBtn = document.getElementById('effect-next');
+  if (!pager || !info || !prevBtn || !nextBtn) return;
+  const medNameEl = document.getElementById('effect-page-med');
+  const usePages = getTheme().effectPerMedPages !== false;
+  const visible = usePages && effectMedPages.length > 0;
+  pager.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  if (currentEffectMedIndex === null) return;
+  prevBtn.disabled = currentEffectMedIndex <= 0;
+  nextBtn.disabled = currentEffectMedIndex >= effectMedPages.length - 1;
+  info.textContent = t('chart.pageInfo')
+    .replace('{current}', String(currentEffectMedIndex + 1))
+    .replace('{total}', String(effectMedPages.length));
+  const med = effectMedPages[currentEffectMedIndex];
+  if (medNameEl) medNameEl.textContent = med ? med.name : '';
+  pager.title = med ? med.name : '';
+}
+
+function goToEffectMedPage(delta) {
+  if (currentEffectMedIndex === null) return;
+  const next = Math.max(0, Math.min(effectMedPages.length - 1, currentEffectMedIndex + delta));
+  if (next === currentEffectMedIndex) return;
+  currentEffectMedIndex = next;
+  saveEffectMedPage(currentEffectMedIndex);
+  drawChart();
+}
+
 function getPaginationBounds(records, sleeps, events) {
   const range = getChartTimeRange(records, sleeps, events);
   const totalSpan = range.max - range.min;
@@ -414,6 +461,7 @@ function computeDepletionData() {
       const depletionTs = predictDepletion(med);
       if (!depletionTs || depletionTs <= 0) return null;
       return {
+        medId: med.id || med.name,
         medName: med.name,
         depletionTime: depletionTs,
         medIndex: idx,
@@ -539,14 +587,41 @@ function drawChart() {
   }
 
   if (showEffect) {
-    renderEffectChart([...pageData.doses, ...projectedDoses], chartViews.effect.svg, chartViews.effect.tooltip, chartViews.effect.legend, {
+    const allEffectDoses = [...pageData.doses, ...projectedDoses];
+    const perMedPages = getTheme().effectPerMedPages !== false;
+    // 药页只从当前可视区间内实际会渲染的剂量生成，避免未来预测剂量造出没有曲线的空页
+    const effectDosesInView = allEffectDoses.filter(d => d.timestamp <= displayRange.displayMaxTime);
+    effectMedPages = perMedPages ? listEffectMedKeys(effectDosesInView, store.data.meds) : [];
+    if (perMedPages && effectMedPages.length > 0) {
+      const saved = loadEffectMedPage();
+      if (saved !== null) currentEffectMedIndex = saved;
+      else if (currentEffectMedIndex === null) currentEffectMedIndex = effectMedPages.length - 1;
+      else if (currentEffectMedIndex >= effectMedPages.length) currentEffectMedIndex = 0;
+      currentEffectMedIndex = Math.max(0, Math.min(currentEffectMedIndex, effectMedPages.length - 1));
+    } else {
+      currentEffectMedIndex = 0;
+    }
+    updateEffectPager();
+    const currentMedKey = perMedPages && effectMedPages.length ? effectMedPages[currentEffectMedIndex].key : null;
+    const effectDoses = currentMedKey ? filterDosesByMed(allEffectDoses, currentMedKey) : allEffectDoses;
+    const effectMarkers = currentMedKey ? filterDosesByMed(pageData.doses, currentMedKey) : pageData.doses;
+    const effectDepletion = currentMedKey
+      ? computeDepletionData().filter(dep => dep.medId === currentMedKey || dep.medName === currentMedKey)
+      : computeDepletionData();
+    const effectEte = currentMedKey
+      ? collectEteForChart().filter(item => (item.med.id || item.med.name) === currentMedKey)
+      : collectEteForChart();
+    renderEffectChart(effectDoses, chartViews.effect.svg, chartViews.effect.tooltip, chartViews.effect.legend, {
       ...chartOptions,
-      markerDoses: pageData.doses,
-      depletionData: computeDepletionData(),
+      markerDoses: effectMarkers,
+      depletionData: effectDepletion,
       showDoseDiff: showDoseDiffCheckbox?.checked === true,
-      eteItems: collectEteForChart()
+      eteItems: effectEte,
+      medKey: currentMedKey
     });
   } else {
+    effectMedPages = [];
+    updateEffectPager();
     chartViews.effect.svg.innerHTML = '';
     chartViews.effect.legend.innerHTML = '';
   }
@@ -641,6 +716,9 @@ function initNavigation() {
 
   setupLongPress(document.getElementById('zoom-in'), () => { zoomIn(); drawChart(); });
   setupLongPress(document.getElementById('zoom-out'), () => { zoomOut(); drawChart(); });
+
+  document.getElementById('effect-prev')?.addEventListener('click', () => goToEffectMedPage(-1));
+  document.getElementById('effect-next')?.addEventListener('click', () => goToEffectMedPage(1));
 
   const prevPageBtn = document.getElementById('chart-prev-page');
   const nextPageBtn = document.getElementById('chart-next-page');

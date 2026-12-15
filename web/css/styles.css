@@ -613,6 +613,39 @@ textarea::placeholder {
 .chart-panel { min-width: 0; min-height: 0; }
 .chart-panel.hidden { display: none; }
 .chart-panel .card-header { padding: 12px 16px; }
+.effect-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.effect-pager {
+  display: inline-flex;
+  align-items: center;
+  background: var(--theme-bg);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+  max-width: 100%;
+}
+.effect-pager.hidden { display: none; }
+.effect-pager .page-btn {
+  padding: 4px 9px;
+  min-width: 28px;
+  font-size: 16px;
+}
+.effect-pager .page-info { min-width: 0; }
+.effect-pager .effect-med-name {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--theme-text-muted);
+  font-weight: 500;
+  padding: 0 4px;
+}
 .chart-controls {
   display: flex;
   flex-wrap: wrap;

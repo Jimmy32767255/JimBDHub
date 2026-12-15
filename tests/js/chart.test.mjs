@@ -232,6 +232,27 @@ export const tests = [
     }
   },
   {
+    name: 'listEffectMedKeys 按药品库顺序列出药页并去重，filterDosesByMed 只保留当前药',
+    fn() {
+      reset();
+      store.data.meds.push({ id: 'm2', name: '药B' }, { id: 'm1', name: '药A' });
+      const doses = [
+        { medicationId: 'm1', name: '药A', timestamp: 1 },
+        { medicationId: 'm2', name: '药B', timestamp: 2 },
+        { medicationId: 'm1', name: '药A', timestamp: 3 },
+        { name: '旧药', timestamp: 4 }
+      ];
+      const pages = chart.listEffectMedKeys(doses, store.data.meds);
+      deepEqual(pages.map(p => p.key), ['m2', 'm1', '旧药']);
+      deepEqual(pages.map(p => p.name), ['药B', '药A', '旧药']);
+      const onlyM1 = chart.filterDosesByMed(doses, 'm1');
+      equal(onlyM1.length, 2);
+      ok(onlyM1.every(d => d.medicationId === 'm1'));
+      equal(chart.filterDosesByMed(doses, '旧药').length, 1);
+      equal(chart.filterDosesByMed(doses, null).length, doses.length);
+    }
+  },
+  {
     name: 'setChartSyncEnabled 与 registerChartWrap 幂等且不抛错',
     fn() {
       chart.setChartSyncEnabled(true);

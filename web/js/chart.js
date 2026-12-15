@@ -1634,9 +1634,52 @@ export function renderWeightChart(records, container, tooltip, legendContainer, 
   bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showTooltip, hide: hideTooltip });
   subscribeCrosshairSync(container, cross, showTooltip, hideTooltip, base);
 }
+// ===== 药效图按药分页辅助 =====
+// 把展示用剂量按药物归并成稳定的页面键列表（优先 medicationId，旧数据回退名称）。
+// 排序遵循药品库中的顺序，未在药品库中的药排在其后按名称排序；返回值用于翻页与颜色定位。
+export function listEffectMedKeys(doses, meds = null) {
+  const sourceMeds = Array.isArray(meds) ? meds : (store.data.meds || []);
+  const seen = new Map();
+  (doses || []).forEach(d => {
+    if (!d) return;
+    const key = d.medicationId || d.name;
+    if (!key) return;
+    if (!seen.has(key)) {
+      seen.set(key, {
+        key,
+        medicationId: d.medicationId || null,
+        name: d.name || key
+      });
+    }
+  });
+  const order = new Map();
+  sourceMeds.forEach((m, i) => {
+    if (m && (m.id || m.name)) order.set(m.id || m.name, i);
+  });
+  return Array.from(seen.values()).sort((a, b) => {
+    const ai = order.has(a.key) ? order.get(a.key) : Number.MAX_SAFE_INTEGER;
+    const bi = order.has(b.key) ? order.get(b.key) : Number.MAX_SAFE_INTEGER;
+    if (ai !== bi) return ai - bi;
+    return String(a.name).localeCompare(String(b.name));
+  });
+}
+
+// 筛选属于指定药物键的剂量（预测剂量、历史剂量、实际剂量统一口径）。
+export function filterDosesByMed(doses, medKey) {
+  if (medKey == null) return Array.isArray(doses) ? doses.slice() : [];
+  return (doses || []).filter(d => d && (d.medicationId || d.name) === medKey);
+}
+
+// 药品在全局药品库中的稳定索引：分页后每页颜色不随筛选结果变化。
+function medGlobalIndex(medKey, fallbackIndex = 0) {
+  const meds = (store.data && store.data.meds) || [];
+  const idx = meds.findIndex(m => m && (m.id || m.name) === medKey);
+  return idx >= 0 ? idx : fallbackIndex;
+}
+
 // ===================== 药效图 =====================
 export function renderEffectChart(doses, container, tooltip, legendContainer, options = {}) {
-  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime, markerDoses = null, depletionData = [], showDoseDiff = false, eteItems = [] } = options;
+  const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime, markerDoses = null, depletionData = [], showDoseDiff = false, eteItems = [], medKey = null } = options;
   const theme = getTheme();
   const colors = chartColors(theme);
 
@@ -1648,7 +1691,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
 
   doses = doses.filter(d => d.timestamp <= displayMaxTime);
   if (doses.length === 0) {
-    showChartEmpty(container, colors, t('chart.effectEmpty'));
+    showChartEmpty(container, colors, t(medKey ? 'chart.effectEmptyForMed' : 'chart.effectEmpty'));
     return;
   }
 
@@ -1669,8 +1712,12 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
 
   // 实际服药点（用于 Diff 配对）：显式传入时以其为准，否则排除预测剂量
   const actualDoses = markerDoses !== null ? markerDoses : doses.filter(d => !d.projected);
-  // 计划对照：仅当开关打开时计算，未开启时不产生任何额外开销
-  const diffPlan = showDoseDiff ? buildDoseDiffPlan(store.data.meds, actualDoses, displayMinTime, displayMaxTime) : null;
+  // 计划对照：仅当开关打开时计算，未开启时不产生任何额外开销；
+  // 分页模式下仅计算当前药，避免其它药的计划点/连线画到当前页上
+  const diffMeds = medKey
+    ? (store.data.meds || []).filter(m => m && (m.id || m.name) === medKey)
+    : store.data.meds;
+  const diffPlan = showDoseDiff ? buildDoseDiffPlan(diffMeds, actualDoses, displayMinTime, displayMaxTime) : null;
   const planByMedKey = new Map();
   if (diffPlan) diffPlan.meds.forEach(p => planByMedKey.set(p.med.id || p.med.name, p));
 
@@ -1701,7 +1748,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
     const visible = truncateSeriesData(data, EFFECT_VISIBLE_THRESHOLD);
     return {
       ...g,
-      color: medColor(idx, g.medicationId),
+      color: medColor(medGlobalIndex(g.medicationId || g.name, idx), g.medicationId),
       data,
       activeInView: hasDoseInView(g),
       yMax,
@@ -1716,7 +1763,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
   }).filter(s => s.visible);
 
   if (series.length === 0) {
-    showChartEmpty(container, colors, t('chart.effectEmpty'));
+    showChartEmpty(container, colors, t(medKey ? 'chart.effectEmptyForMed' : 'chart.effectEmpty'));
     return;
   }
 
@@ -1938,7 +1985,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
   const doseMarkerMap = new Map();
   const doseGroups = groupDosesByMed(markerDoseList);
   doseGroups.forEach((g, idx) => {
-    const color = medColor(idx, g.medicationId);
+    const color = medColor(medGlobalIndex(g.medicationId || g.name, idx), g.medicationId);
     g.doses.forEach(d => doseMarkerMap.set(d, color));
   });
   const MARKER_STEP = 9;
@@ -1946,7 +1993,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
   markerDoseList.forEach(d => {
     const dx = base.xFor(d.timestamp);
     if (dx < PADDING.left || dx > base.width - PADDING.right) return;
-    const color = doseMarkerMap.get(d) || medColor(0);
+    const color = doseMarkerMap.get(d) || medColor(medGlobalIndex(d.medicationId || d.name, 0));
     const medKey = d.medicationId || d.name;
     let stack = markerStacks.get(d.timestamp);
     if (!stack) {
@@ -1999,7 +2046,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
 
     diffPlan.meds.forEach(plan => {
       const medId = plan.med.id || plan.med.name;
-      const color = (plan.med.color) || medColor(0, plan.med.id);
+      const color = (plan.med.color) || medColor(medGlobalIndex(plan.med.id || plan.med.name, 0), plan.med.id);
       const xOf = ts => base.xFor(ts);
       const inView = ts => {
         const x = xOf(ts);
@@ -2182,7 +2229,7 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
           const key = d.medicationId || d.name;
           const mt = medTotals.get(key) || {
             name: d.name,
-            color: doseMarkerMap.get(d) || medColor(0),
+            color: doseMarkerMap.get(d) || medColor(medGlobalIndex(d.medicationId || d.name, 0)),
             amount: 0,
             unit: d.unit || ''
           };

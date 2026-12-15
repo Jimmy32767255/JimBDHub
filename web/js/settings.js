@@ -602,6 +602,22 @@ function bindAutoMoodRangeControl() {
   subscribeTheme(updateUIFromTheme);
 }
 
+function bindEffectPerMedPagesControl() {
+  const checkbox = document.getElementById('effect-per-med-pages');
+  if (!checkbox) return;
+
+  function updateUIFromTheme(theme) {
+    checkbox.checked = theme.effectPerMedPages !== false;
+  }
+
+  checkbox.addEventListener('change', () => {
+    setTheme({ effectPerMedPages: checkbox.checked }, 'ChartStyleChange');
+  });
+
+  updateUIFromTheme(getTheme());
+  subscribeTheme(updateUIFromTheme);
+}
+
 function bindSleepOverlayModeControl() {
   const checkbox = document.getElementById('sleep-overlay-mode');
   if (!checkbox) return;
@@ -1661,6 +1677,7 @@ export function initSettings() {
   bindFormatControls();
   bindConnectMoodDotsControl();
   bindSleepOverlayModeControl();
+  bindEffectPerMedPagesControl();
   bindAutoMoodRangeControl();
   bindAutoMedLogControl();
   bindEteControls();
