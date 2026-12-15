@@ -1106,6 +1106,67 @@ function subscribeCrosshairSync(container, cross, show, hide, base) {
     }
   });
 }
+// 情绪图 Y 轴范围（纯计算，供渲染与测试复用）。
+// 默认自动范围：按当前视图的情绪值（含混合期上下值）自适应，不强制包含 0；
+// 关闭自动范围时保持固定 -10~+10（步长 2）。
+export function computeMoodValueRange(records, options = {}) {
+  const autoRange = options.autoRange !== false;
+  if (!autoRange) {
+    const ticks = [];
+    for (let v = -10; v <= 10; v += 2) ticks.push(v);
+    return { min: -10, max: 10, step: 2, ticks, auto: false };
+  }
+  const values = [];
+  (records || []).forEach(r => {
+    if (!r || !Number.isFinite(Number(r.value))) return;
+    values.push(Number(r.value));
+    if (r.mixed && Number.isFinite(Number(r.mixedValue))) values.push(Number(r.mixedValue));
+  });
+  if (!values.length) {
+    const ticks = [];
+    for (let v = -10; v <= 10; v += 2) ticks.push(v);
+    return { min: -10, max: 10, step: 2, ticks, auto: true };
+  }
+  let rawMin = Math.min(...values);
+  let rawMax = Math.max(...values);
+  // 限制在情绪值合法域内
+  rawMin = Math.max(-10, Math.min(10, rawMin));
+  rawMax = Math.max(-10, Math.min(10, rawMax));
+  if (rawMax < rawMin) [rawMin, rawMax] = [rawMax, rawMin];
+  const span = rawMax - rawMin;
+  const pad = span === 0 ? 1 : Math.max(0.5, span * 0.2);
+  let lo = Math.max(-10, rawMin - pad);
+  let hi = Math.min(10, rawMax + pad);
+  // 贴边（如数据恰好为 -10 或 10）时保证范围仍有可见高度
+  if (hi - lo < 0.5) {
+    lo = Math.max(-10, Math.min(lo, rawMin - 0.5));
+    hi = Math.min(10, Math.max(hi, rawMax + 0.5));
+  }
+  const candidates = [0.5, 1, 2, 2.5, 5];
+  const targetStep = (hi - lo) / 6;
+  let step = candidates.find(c => c >= targetStep) || 5;
+  // 选择步长后对齐到刻度边界，再夹回合法域
+  let min = Math.max(-10, Math.floor(lo / step) * step);
+  let max = Math.min(10, Math.ceil(hi / step) * step);
+  if (max - min < step) {
+    // 极端贴边时至少给一个步长（若无法向外扩展则向内保留）
+    if (max >= 10) min = Math.max(-10, max - step);
+    else max = Math.min(10, min + step);
+  }
+  const ticks = [];
+  const count = Math.round((max - min) / step);
+  for (let i = 0; i <= count; i++) {
+    const v = Math.round((min + i * step) * 100) / 100;
+    ticks.push(v);
+  }
+  // 浮点误差兜底：保证首尾正好是 min/max
+  if (ticks.length) {
+    ticks[0] = Math.round(min * 100) / 100;
+    ticks[ticks.length - 1] = Math.round(max * 100) / 100;
+  }
+  return { min: Math.round(min * 100) / 100, max: Math.round(max * 100) / 100, step, ticks, auto: true };
+}
+
 // ===================== 情绪图 =====================
 export function renderMoodChart(records, container, tooltip, legendContainer, options = {}) {
   const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime } = options;
@@ -1137,9 +1198,12 @@ export function renderMoodChart(records, container, tooltip, legendContainer, op
     return;
   }
 
-  const yFor = v => PADDING.top + ((10 - v) / 20) * base.chartH;
-  const yTop = yFor(10);
-  const yBottom = yFor(-10);
+  const autoMoodRange = theme.autoMoodRange !== false;
+  const valueRange = computeMoodValueRange(records, { autoRange: autoMoodRange });
+  const rangeSpan = Math.max(0.001, valueRange.max - valueRange.min);
+  const yFor = v => PADDING.top + ((valueRange.max - v) / rangeSpan) * base.chartH;
+  const yTop = yFor(valueRange.max);
+  const yBottom = yFor(valueRange.min);
 
   const mainGradient = createSVGElement('linearGradient', { id: `grad-main-${uid}`, gradientUnits: 'userSpaceOnUse', x1: 0, y1: yTop, x2: 0, y2: yBottom });
   mainGradient.appendChild(createSVGElement('stop', { offset: '0%', 'stop-color': colors.positive }));
@@ -1166,16 +1230,30 @@ export function renderMoodChart(records, container, tooltip, legendContainer, op
   // 网格（情绪 Y 轴）
   const gridGroup = createSVGElement('g', { class: 'grid' });
   const yLabels = [];
-  for (let v = -10; v <= 10; v += 2) {
+  const formatMoodTick = v => {
+    const rounded = Math.round(v * 100) / 100;
+    const text = Number.isInteger(rounded) ? String(rounded) : String(rounded);
+    return rounded > 0 ? `+${text}` : text;
+  };
+  valueRange.ticks.forEach(v => {
     const y = yFor(v);
+    const isZero = Math.abs(v) < 1e-9;
     const line = createSVGElement('line', {
       x1: PADDING.left, y1: y, x2: base.width - PADDING.right, y2: y,
-      stroke: v === 0 ? colors.neutral : theme.neutralColor,
-      'stroke-width': v === 0 ? 1.5 : 1,
-      'stroke-dasharray': v === 0 ? '' : '4 4'
+      stroke: isZero ? colors.neutral : theme.neutralColor,
+      'stroke-width': isZero ? 1.5 : 1,
+      'stroke-dasharray': isZero ? '' : '4 4'
     });
     gridGroup.appendChild(line);
-    yLabels.push({ value: v > 0 ? `+${v}` : String(v), y });
+    yLabels.push({ value: formatMoodTick(v), y });
+  });
+  // 自动范围不保证 0 落在刻度上；若 0 在可视范围内但不是刻度，额外画出中性零线
+  if (valueRange.auto && valueRange.min < 0 && valueRange.max > 0 && !valueRange.ticks.some(v => Math.abs(v) < 1e-9)) {
+    const y0 = yFor(0);
+    gridGroup.appendChild(createSVGElement('line', {
+      x1: PADDING.left, y1: y0, x2: base.width - PADDING.right, y2: y0,
+      stroke: colors.neutral, 'stroke-width': 1.5
+    }));
   }
   container.appendChild(gridGroup);
   renderYAxisOverlay(wrap, 'left', yLabels, colors.textMuted, base.height);

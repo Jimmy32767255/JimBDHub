@@ -182,6 +182,56 @@ export const tests = [
     }
   },
   {
+    name: 'computeMoodValueRange 默认按数据自适应且不强制包含 0',
+    fn() {
+      const r = chart.computeMoodValueRange([
+        { value: 4, type: 'mood' },
+        { value: 6, type: 'mood' },
+        { value: 5, type: 'mood' }
+      ]);
+      equal(r.auto, true);
+      less(r.max, 10);
+      greater(r.min, -10);
+      // 关键需求：纯数据自适应，不强制 0 在范围内
+      greater(r.min, 0);
+      // 刻度覆盖数据范围
+      less(r.min, 4);
+      greater(r.max, 6);
+      ok(r.ticks.length >= 2);
+    }
+  },
+  {
+    name: 'computeMoodValueRange 关闭自动范围时固定 -10~+10（步长 2）',
+    fn() {
+      const r = chart.computeMoodValueRange([{ value: 4, type: 'mood' }], { autoRange: false });
+      equal(r.auto, false);
+      equal(r.min, -10);
+      equal(r.max, 10);
+      equal(r.step, 2);
+      deepEqual(r.ticks, [-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10]);
+    }
+  },
+  {
+    name: 'computeMoodValueRange 混合期上下值与单点/贴边数据也能得到有效范围',
+    fn() {
+      const mixed = chart.computeMoodValueRange([
+        { value: -2, mixed: true, mixedValue: 3, type: 'mood' }
+      ]);
+      equal(mixed.auto, true);
+      less(mixed.min, -2);
+      greater(mixed.max, 3);
+      const single = chart.computeMoodValueRange([{ value: 5, type: 'mood' }]);
+      less(single.min, 5);
+      greater(single.max, 5);
+      greater(single.max - single.min, 0);
+      const edge = chart.computeMoodValueRange([{ value: 10, type: 'mood' }, { value: 9, type: 'mood' }]);
+      equal(edge.max, 10);
+      less(edge.min, 9);
+      less(edge.max - edge.min, 2);
+      ok(edge.ticks.length >= 2);
+    }
+  },
+  {
     name: 'setChartSyncEnabled 与 registerChartWrap 幂等且不抛错',
     fn() {
       chart.setChartSyncEnabled(true);

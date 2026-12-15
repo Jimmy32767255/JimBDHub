@@ -586,6 +586,22 @@ function bindConnectMoodDotsControl() {
   subscribeTheme(updateUIFromTheme);
 }
 
+function bindAutoMoodRangeControl() {
+  const checkbox = document.getElementById('auto-mood-range');
+  if (!checkbox) return;
+
+  function updateUIFromTheme(theme) {
+    checkbox.checked = theme.autoMoodRange !== false;
+  }
+
+  checkbox.addEventListener('change', () => {
+    setTheme({ autoMoodRange: checkbox.checked }, 'ChartStyleChange');
+  });
+
+  updateUIFromTheme(getTheme());
+  subscribeTheme(updateUIFromTheme);
+}
+
 function bindSleepOverlayModeControl() {
   const checkbox = document.getElementById('sleep-overlay-mode');
   if (!checkbox) return;
@@ -1645,6 +1661,7 @@ export function initSettings() {
   bindFormatControls();
   bindConnectMoodDotsControl();
   bindSleepOverlayModeControl();
+  bindAutoMoodRangeControl();
   bindAutoMedLogControl();
   bindEteControls();
   bindDepletionReminderDaysControl();

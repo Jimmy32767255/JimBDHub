@@ -26,6 +26,8 @@ export function formatTimestamp(date, format) {
 const DEFAULT_THEME = {
   curveLine: 'curve',
   connectMoodDots: false,
+  // 情绪图纵轴自动范围（默认开启；关闭后固定 -10~+10）
+  autoMoodRange: true,
   scrollLock: false,
   autoMedLog: false,
   // 启动 ETE：记录服药时药效低于目标阈值的提示（只读提示，不写数据）
