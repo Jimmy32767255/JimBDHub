@@ -1051,6 +1051,10 @@ textarea::placeholder {
   grid-template-columns: 1fr 1fr;
   gap: 24px;
 }
+/* 历史记录位于两列表单/备忘录下方，跨满整行避免右侧留空 */
+.records-list-card {
+  grid-column: 1 / -1;
+}
 .memo-card { min-height: 180px; }
 .memo-body {
   padding: 16px 20px;
