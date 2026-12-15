@@ -14,7 +14,7 @@ A cross-platform app for people living with **bipolar disorder** to track mood, 
 - **Medication library** — Manage personal stock (boxes/blisters/pills), with a built-in drug database searchable by name/category/tags, stock adjustments, and a change log
 - **Effect tracking** — Automatically computes medication concentration curves from half-life and onset/peak time *ranges* (converted per-tablet dose); supports "medication history" to estimate effects before your first recorded dose
 - **Forward effect prediction** — Set daily scheduled intake times to project future medication effects, useful for planning ahead
-- **Sleep tracking** — Record bedtime/falling-asleep/waking/getting-out-of-bed times, interruptions, and a sleep quality score (0–5); two display modes: timeline bars and translucent overlay
+- **Sleep tracking** — Record bedtime/falling-asleep/waking/getting-out-of-bed times, interruptions, and a sleep quality score (0–5); shown as compact timeline bars
 - **Memo** — A persistent text area on the records page for jotting down anything
 - **Data backup** — Export/import complete data (records, medications, logs, settings, theme, memo) for easy migration
 - **Syncthing sync** — On desktop and Android, data can be automatically written to a local sync file and merged back when it changes, enabling cross-device sync via Syncthing ("Everything is a File")

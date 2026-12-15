@@ -59,7 +59,6 @@ const DEFAULT_THEME = {
   simpleModeGranularity: 'day',
   simpleModeMood: true,
   simpleModeMedication: true,
-  sleepDisplayMode: 'bar',
   timeFormat: DEFAULT_TIME_FORMAT,
   depletionReminderDays: 3,
   maxLoadedRecords: 100,
@@ -601,7 +600,7 @@ export function setTheme(partial, reason = 'ThemeChange') {
 // 「恢复默认」只重置这些键；其他设置分类（显示缩放/边距/动画/记录上限、简化模式、
 // 药物自动记录与体重、加密自动锁定/生物认证等）共用同一主题对象，不得被一并重置。
 const THEME_RESET_KEYS = [
-  'curveLine', 'connectMoodDots', 'sleepDisplayMode',
+  'curveLine', 'connectMoodDots',
   'positiveColor', 'negativeColor', 'neutralColor',
   'backgroundColor', 'surfaceColor', 'surface2Color', 'surface3Color', 'surfaceAltColor',
   'textColor', 'textMutedColor', 'fontColorMode', 'accentColor',

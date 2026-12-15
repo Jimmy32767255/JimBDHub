@@ -613,6 +613,24 @@ textarea::placeholder {
 .chart-panel { min-width: 0; min-height: 0; }
 .chart-panel.hidden { display: none; }
 .chart-panel .card-header { padding: 12px 16px; }
+/* 睡眠/事件细条：没有有意义的纵轴，压缩高度并放在主图表网格下方 */
+.chart-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 12px;
+}
+.chart-strips.hidden { display: none; }
+.chart-strip-panel .card-header {
+  padding: 8px 16px;
+  min-height: 0;
+}
+.chart-strip-panel .card-header h3 { font-size: 15px; }
+.chart-strip-panel .chart-wrap.chart-strip-wrap {
+  height: 86px;
+  padding: 6px 20px;
+}
+.chart-strip-panel .chart-empty-overlay { font-size: 12px; }
 .effect-title-row {
   display: inline-flex;
   align-items: center;
@@ -2212,6 +2230,7 @@ html.no-animations *::after {
   }
   .card-header { padding: 14px 16px; }
   .chart-wrap { height: 260px; padding: 12px; overflow-x: auto; }
+  .chart-strip-panel .chart-wrap.chart-strip-wrap { height: 78px; padding: 4px 12px; }
   .form-row.two-col, .form-row.three-col { grid-template-columns: 1fr; }
   .interruption-row { grid-template-columns: 1fr; }
   .sleep-bar { width: 100%; }

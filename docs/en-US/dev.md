@@ -67,7 +67,7 @@ Other persisted keys:
 | Key | Contents | Location |
 |---|---|---|
 | `jimbdhub_memo` | Memo | `records.js` |
-| `jimbdhub_theme` | Theme settings (incl. sleep display mode `sleepDisplayMode`, auto backup settings `autoBackupEnabled` / `autoBackupFolder` / `autoBackupMaxCount`) | `theme.js` |
+| `jimbdhub_theme` | Theme settings (incl. auto backup settings `autoBackupEnabled` / `autoBackupFolder` / `autoBackupMaxCount`) | `theme.js` |
 | `jimbdhub_language` | Language setting | `i18n.js` |
 | `jimbdhub_syncthing_enabled` | Syncthing sync toggle | `sync.js` |
 | `jimbdhub_sidebar_collapsed` / `jimbdhub_show_forward` / `jimbdhub_chart_page` / `jimbdhub_chart_view` | View state | `app.js` |

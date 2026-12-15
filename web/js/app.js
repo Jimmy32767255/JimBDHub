@@ -568,6 +568,8 @@ function drawChart() {
   chartViews.effect.panel.classList.toggle('hidden', !showEffect);
   chartViews.sleep.panel.classList.toggle('hidden', !showSleep);
   chartViews.events.panel.classList.toggle('hidden', !showEvents);
+  const stripsEl = document.getElementById('chart-strips');
+  if (stripsEl) stripsEl.classList.toggle('hidden', !showSleep && !showEvents);
 
   if (showMood) {
     renderMoodChart(pageData.records, chartViews.mood.svg, chartViews.mood.tooltip, chartViews.mood.legend, {

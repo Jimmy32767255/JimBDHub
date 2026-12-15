@@ -134,24 +134,26 @@
                 <div class="chart-tooltip" id="effect-chart-tooltip" aria-hidden="true"></div>
               </div>
             </div>
+          </div>
 
-            <div class="card chart-panel" id="sleep-chart-panel">
+          <div class="chart-strips" id="chart-strips">
+            <div class="card chart-panel chart-strip-panel" id="sleep-chart-panel">
               <div class="card-header">
                 <h3 data-i18n="chart.sleepTitle">睡眠</h3>
                 <div class="chart-legend" id="sleep-legend"></div>
               </div>
-              <div class="chart-wrap" id="sleep-chart-wrap">
+              <div class="chart-wrap chart-strip-wrap" id="sleep-chart-wrap">
                 <svg id="sleep-chart"></svg>
                 <div class="chart-tooltip" id="sleep-chart-tooltip" aria-hidden="true"></div>
               </div>
             </div>
 
-            <div class="card chart-panel" id="events-chart-panel">
+            <div class="card chart-panel chart-strip-panel" id="events-chart-panel">
               <div class="card-header">
                 <h3 data-i18n="chart.eventsTitle">事件</h3>
                 <div class="chart-legend" id="events-legend"></div>
               </div>
-              <div class="chart-wrap" id="events-chart-wrap">
+              <div class="chart-wrap chart-strip-wrap" id="events-chart-wrap">
                 <svg id="events-chart"></svg>
                 <div class="chart-tooltip" id="events-chart-tooltip" aria-hidden="true"></div>
               </div>
@@ -647,13 +649,6 @@
                 <span data-i18n="settings.chart.autoMoodRange">情绪图自动范围</span>
               </label>
               <small class="form-hint" data-i18n="settings.chart.autoMoodRangeHint">开启后情绪图纵轴按当前视图数据自动缩放，波动较小时更易看清；关闭后固定为 -10~+10</small>
-            </div>
-            <div class="setting-group">
-              <label class="checkbox-field">
-                <input type="checkbox" id="sleep-overlay-mode">
-                <span data-i18n="settings.appearance.sleepOverlayMode">半透明覆盖式睡眠显示</span>
-              </label>
-              <small class="form-hint" data-i18n="settings.appearance.sleepOverlayModeHint">开启后睡眠记录显示为贯穿整个视图高度的半透明色块，质量显示在顶部。</small>
             </div>
             <div class="setting-group">
               <h4 data-i18n="settings.appearance.themeColors">界面主题</h4>

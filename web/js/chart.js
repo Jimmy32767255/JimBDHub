@@ -739,8 +739,10 @@ export function computeChartDisplayRange(records, sleeps, events, doses = [], op
   return { displayMinTime, displayMaxTime };
 }
 
-// 创建图表基础几何（宽度/高度/坐标映射），并清理旧内容与同步监听
-function chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour = PX_PER_HOUR) {
+// 创建图表基础几何（宽度/高度/坐标映射），并清理旧内容与同步监听。
+// padding 可覆盖默认内边距：睡眠/事件细条使用紧凑内边距，让轨道更薄。
+function chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour = PX_PER_HOUR, padding = PADDING) {
+  const pad = { ...PADDING, ...(padding || {}) };
   if (container._syncOff) {
     container._syncOff();
     container._syncOff = null;
@@ -757,19 +759,20 @@ function chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour = 
   const displaySpan = Math.max(1, displayMaxTime - displayMinTime);
   const displaySpanHours = displaySpan / HOUR_MS;
   const absoluteChartW = displaySpanHours * pxPerHour;
-  const minChartW = Math.max(0, rect.width - 40 - PADDING.left - PADDING.right);
+  const minChartW = Math.max(0, rect.width - 40 - pad.left - pad.right);
   const chartW = Math.max(absoluteChartW, minChartW);
-  const width = PADDING.left + chartW + PADDING.right;
+  const width = pad.left + chartW + pad.right;
   container.setAttribute('width', width);
   const height = wrap.clientHeight - padTop - padBottom;
-  const chartH = height - PADDING.top - PADDING.bottom;
+  const chartH = height - pad.top - pad.bottom;
   container.setAttribute('height', height);
   container.setAttribute('viewBox', `0 0 ${width} ${height}`);
   container.removeAttribute('preserveAspectRatio');
   return {
     width, height, chartW, chartH, padLeft, padRight, padTop, padBottom,
+    padding: pad,
     displaySpan, displaySpanHours,
-    xFor: ts => PADDING.left + ((ts - displayMinTime) / HOUR_MS) * pxPerHour
+    xFor: ts => pad.left + ((ts - displayMinTime) / HOUR_MS) * pxPerHour
   };
 }
 
@@ -791,7 +794,8 @@ function chartColors(theme) {
 }
 
 // 时间轴（含网格竖线），各图表共用，保证刻度一致
-function renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour) {
+function renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour, padding = PADDING) {
+  const pad = { ...PADDING, ...(padding || {}) };
   const timeAxisGroup = createSVGElement('g', { class: 'time-axis' });
   const timeStepHours = getTimeStepHours(base.displaySpanHours, pxPerHour);
   const refDate = new Date(displayMinTime);
@@ -802,12 +806,12 @@ function renderTimeAxis(container, base, colors, theme, displayMinTime, displayM
   const startTs = refTime + startHours * HOUR_MS;
   const endHours = Math.floor((displayMaxTime - refTime) / HOUR_MS / timeStepHours) * timeStepHours;
   const endTs = refTime + endHours * HOUR_MS;
-  const yBottom = base.height - PADDING.bottom;
+  const yBottom = base.height - pad.bottom;
   for (let ts = startTs; ts <= endTs; ts += timeStepHours * HOUR_MS) {
     const x = base.xFor(ts);
     const isMidnight = new Date(ts).getHours() === 0;
     const gridLine = createSVGElement('line', {
-      x1: x, y1: PADDING.top, x2: x, y2: yBottom,
+      x1: x, y1: pad.top, x2: x, y2: yBottom,
       stroke: isMidnight ? `rgba(${hexToRgb(colors.accent)}, 0.6)` : `rgba(${hexToRgb(theme.neutralColor)}, 0.5)`,
       'stroke-width': isMidnight ? 1.5 : 1,
       'stroke-dasharray': isMidnight ? '2 6' : '3 3'
@@ -824,19 +828,20 @@ function renderTimeAxis(container, base, colors, theme, displayMinTime, displayM
 }
 
 // 当前时间线
-function renderNowLine(container, base, colors, displayMinTime, displayMaxTime) {
+function renderNowLine(container, base, colors, displayMinTime, displayMaxTime, padding = PADDING) {
+  const pad = { ...PADDING, ...(padding || {}) };
   const now = Date.now();
   if (now < displayMinTime || now > displayMaxTime) return;
   const x = base.xFor(now);
   const nowGroup = createSVGElement('g', { class: 'current-time-line' });
   nowGroup.appendChild(createSVGElement('line', {
-    x1: x, y1: PADDING.top, x2: x, y2: base.height - PADDING.bottom,
+    x1: x, y1: pad.top, x2: x, y2: base.height - pad.bottom,
     stroke: `rgba(${hexToRgb(colors.textMuted)}, 0.6)`,
     'stroke-width': 1.5,
     'stroke-dasharray': '5 3'
   }));
   const nowLabel = createSVGElement('text', {
-    x, y: PADDING.top - 8, 'text-anchor': 'middle',
+    x, y: pad.top - 8, 'text-anchor': 'middle',
     fill: colors.textMuted, 'font-size': '10'
   });
   nowLabel.textContent = t('chart.now');
@@ -975,15 +980,16 @@ function formatEteEta(item) {
 }
 
 // 十字线组（竖线 + 横线）
-function createCrosshair(container, colors, base) {
+function createCrosshair(container, colors, base, padding = PADDING) {
+  const pad = { ...PADDING, ...(padding || {}) };
   const group = createSVGElement('g', { class: 'crosshair', display: 'none' });
   const stroke = `rgba(${hexToRgb(colors.textMuted)}, 0.5)`;
   const vLine = createSVGElement('line', {
-    x1: 0, y1: PADDING.top, x2: 0, y2: base.height - PADDING.bottom,
+    x1: 0, y1: pad.top, x2: 0, y2: base.height - pad.bottom,
     stroke, 'stroke-width': 1, 'stroke-dasharray': '4 4'
   });
   const hLine = createSVGElement('line', {
-    x1: PADDING.left, y1: 0, x2: base.width - PADDING.right, y2: 0,
+    x1: pad.left, y1: 0, x2: base.width - pad.right, y2: 0,
     stroke, 'stroke-width': 1, 'stroke-dasharray': '4 4'
   });
   group.appendChild(vLine);
@@ -1046,14 +1052,15 @@ function positionTooltip(wrap, tooltip, visibleX, visibleY) {
 
 // 绑定鼠标/触摸交互：本地显示十字线并广播给其他图表；
 // show(ts) 返回吸附后的时间戳，供广播使用
-function bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show, hide }) {
+function bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show, hide, padding = PADDING }) {
+  const pad = { ...PADDING, ...(padding || {}) };
   function handle(xLogical) {
-    if (xLogical < PADDING.left || xLogical > base.width - PADDING.right) {
+    if (xLogical < pad.left || xLogical > base.width - pad.right) {
       hide();
       emitCrosshair({ type: 'hide', source: cross });
       return;
     }
-    const ts = displayMinTime + (xLogical - PADDING.left) * HOUR_MS / pxPerHour;
+    const ts = displayMinTime + (xLogical - pad.left) * HOUR_MS / pxPerHour;
     const snapped = show(ts) || ts;
     emitCrosshair({ type: 'crosshair', source: cross, ts: snapped });
   }
@@ -2261,13 +2268,17 @@ export function renderEffectChart(doses, container, tooltip, legendContainer, op
   subscribeCrosshairSync(container, cross, showEffectTooltip, hideEffectTooltip, base);
 }
 // ===================== 睡眠图 =====================
+// 睡眠轨道没有有意义的纵轴高度：用紧凑细条呈现，放在概览底部节省空间。
+// 仍保留时间轴、图例、悬停/十字线同步与跨图滚动对齐。
+const STRIP_PADDING = { top: 16, right: 40, bottom: 24, left: 44 };
+
 export function renderSleepChart(sleeps, container, tooltip, legendContainer, options = {}) {
   const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime } = options;
   const theme = getTheme();
   const colors = chartColors(theme);
 
   const wrap = container.parentElement;
-  const base = chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour);
+  const base = chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour, STRIP_PADDING);
   const defs = createSVGElement('defs');
   container.appendChild(defs);
   if (legendContainer) legendContainer.innerHTML = '';
@@ -2283,19 +2294,15 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
     return;
   }
 
-  // 睡眠显示模式：bar 为水平条；overlay 为贯穿视图高度的半透明色块
-  const overlayMode = theme.sleepDisplayMode === 'overlay';
-  const sleepBarHeight = 14;
-  const sleepY = PADDING.top + (base.chartH - sleepBarHeight) / 2;
-  if (!overlayMode) {
-    // 睡眠条水平居中基线
-    const baseline = createSVGElement('line', {
-      x1: PADDING.left, y1: sleepY + sleepBarHeight / 2,
-      x2: base.width - PADDING.right, y2: sleepY + sleepBarHeight / 2,
-      stroke: `rgba(${hexToRgb(theme.neutralColor)}, 0.5)`, 'stroke-width': 1
-    });
-    container.appendChild(baseline);
-  }
+  const sleepBarHeight = 12;
+  const sleepY = STRIP_PADDING.top + (base.chartH - sleepBarHeight) / 2;
+  // 睡眠条水平居中基线
+  const baseline = createSVGElement('line', {
+    x1: STRIP_PADDING.left, y1: sleepY + sleepBarHeight / 2,
+    x2: base.width - STRIP_PADDING.right, y2: sleepY + sleepBarHeight / 2,
+    stroke: `rgba(${hexToRgb(theme.neutralColor)}, 0.5)`, 'stroke-width': 1
+  });
+  container.appendChild(baseline);
 
   sleeps.forEach((sleep, sleepIdx) => {
     const xStart = base.xFor(sleep.startTime);
@@ -2326,94 +2333,6 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
       .filter(seg => seg.type === 'asleep')
       .reduce((sum, seg) => sum + (seg.end - seg.start), 0);
     const totalInBed = bedEnd - bedStart;
-
-    // 覆盖显示模式：贯穿整个视图高度的半透明色块，透明度随睡眠质量变化，质量显示在顶部
-    if (overlayMode) {
-      const overlayTop = PADDING.top;
-      const overlayHeight = base.chartH;
-      const quality = Math.max(0, Math.min(5, Number(sleep.quality) || 0));
-      const baseOpacity = 0.08 + (quality / 5) * 0.22;
-      const overlayGroup = createSVGElement('g', { class: 'sleep-overlay-group' });
-
-      // 在床上的整个时段（浅紫色）
-      overlayGroup.appendChild(createSVGElement('rect', {
-        x: xBedStart, y: overlayTop, width: clipWidth, height: overlayHeight,
-        fill: '#c4b5fd', opacity: String(baseOpacity), rx: 4, ry: 4
-      }));
-
-      // 根据入睡/清醒和中断绘制各段
-      segments.forEach(seg => {
-        const sx = base.xFor(seg.start);
-        const sw = base.xFor(seg.end) - sx;
-        if (sw <= 0) return;
-        overlayGroup.appendChild(createSVGElement('rect', {
-          x: sx, y: overlayTop, width: sw, height: overlayHeight,
-          fill: seg.type === 'asleep' ? '#8b5cf6' : theme.surface2Color,
-          opacity: String(seg.type === 'asleep' ? baseOpacity + 0.15 : baseOpacity + 0.1)
-        }));
-      });
-
-      // 入睡/清醒边界虚线（上床与起床点）
-      if (sleep.bedTime && sleep.bedTime < sleep.startTime) {
-        const x = base.xFor(sleep.bedTime);
-        overlayGroup.appendChild(createSVGElement('line', {
-          x1: x, y1: overlayTop, x2: x, y2: overlayTop + overlayHeight,
-          stroke: '#c4b5fd', 'stroke-width': 1.5, 'stroke-dasharray': '3 3'
-        }));
-      }
-      if (sleep.getOutOfBedTime && sleep.getOutOfBedTime > sleep.endTime) {
-        const x = base.xFor(sleep.getOutOfBedTime);
-        overlayGroup.appendChild(createSVGElement('line', {
-          x1: x, y1: overlayTop, x2: x, y2: overlayTop + overlayHeight,
-          stroke: '#c4b5fd', 'stroke-width': 1.5, 'stroke-dasharray': '3 3'
-        }));
-      }
-
-      // 中断（醒来）边界红线
-      interruptions.forEach(i => {
-        const ix1 = base.xFor(i.awakeAt);
-        const ix2 = base.xFor(i.asleepAt);
-        if (ix1 >= xBedStart && ix1 <= xBedEnd) {
-          overlayGroup.appendChild(createSVGElement('line', {
-            x1: ix1, y1: overlayTop, x2: ix1, y2: overlayTop + overlayHeight,
-            stroke: '#ef4444', 'stroke-width': 1.5
-          }));
-        }
-        if (ix2 >= xBedStart && ix2 <= xBedEnd) {
-          overlayGroup.appendChild(createSVGElement('line', {
-            x1: ix2, y1: overlayTop, x2: ix2, y2: overlayTop + overlayHeight,
-            stroke: '#ef4444', 'stroke-width': 1.5
-          }));
-        }
-      });
-
-      // 质量显示在最上方
-      const overlayCenterX = (xBedStart + xBedEnd) / 2;
-      const qualityLabel = createSVGElement('text', {
-        x: overlayCenterX, y: overlayTop + 16, 'text-anchor': 'middle',
-        fill: colors.sleepText, 'font-size': '12', 'font-weight': '600'
-      });
-      qualityLabel.textContent = `Q${sleep.quality}`;
-      overlayGroup.appendChild(qualityLabel);
-
-      // 底部显示总睡眠时长与总在床时长
-      const sleepDurationLabel = createSVGElement('text', {
-        x: overlayCenterX, y: overlayTop + overlayHeight - 12, 'text-anchor': 'middle',
-        fill: colors.sleepText, 'font-size': '11', 'font-weight': '600'
-      });
-      sleepDurationLabel.textContent = formatDurationCompact(totalAsleep);
-      overlayGroup.appendChild(sleepDurationLabel);
-
-      const bedDurationLabel = createSVGElement('text', {
-        x: overlayCenterX, y: overlayTop + overlayHeight - 24, 'text-anchor': 'middle',
-        fill: colors.textMuted, 'font-size': '11', 'font-weight': '600'
-      });
-      bedDurationLabel.textContent = formatDurationCompact(totalInBed);
-      overlayGroup.appendChild(bedDurationLabel);
-
-      container.appendChild(overlayGroup);
-      return;
-    }
 
     const clipId = `sleep-bar-clip-${sleepIdx}`;
     const clipPath = createSVGElement('clipPath', { id: clipId });
@@ -2464,32 +2383,25 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
     // 质量标记 Qx（放在 clipPath 外避免被裁剪）
     const centerX = (xStart + xEnd) / 2;
     const qualityLabel = createSVGElement('text', {
-      x: centerX, y: sleepY - 6, 'text-anchor': 'middle',
-      fill: colors.sleepText, 'font-size': '11', 'font-weight': '600'
+      x: centerX, y: sleepY - 5, 'text-anchor': 'middle',
+      fill: colors.sleepText, 'font-size': '10', 'font-weight': '600'
     });
     qualityLabel.textContent = `Q${sleep.quality}`;
     overlayGroup.appendChild(qualityLabel);
 
-    // 睡眠条下方显示总睡眠时长与总在床时长
+    // 细条下方只保留一行紧凑时长信息（总睡眠 / 总在床）
     const sleepDurationLabel = createSVGElement('text', {
-      x: centerX, y: sleepY + sleepBarHeight + 12, 'text-anchor': 'middle',
-      fill: colors.sleepText, 'font-size': '11', 'font-weight': '600'
+      x: centerX, y: sleepY + sleepBarHeight + 11, 'text-anchor': 'middle',
+      fill: colors.sleepText, 'font-size': '10', 'font-weight': '600'
     });
-    sleepDurationLabel.textContent = formatDurationCompact(totalAsleep);
+    sleepDurationLabel.textContent = `${formatDurationCompact(totalAsleep)} · ${formatDurationCompact(totalInBed)}`;
     overlayGroup.appendChild(sleepDurationLabel);
-
-    const bedDurationLabel = createSVGElement('text', {
-      x: centerX, y: sleepY + sleepBarHeight + 24, 'text-anchor': 'middle',
-      fill: colors.textMuted, 'font-size': '11', 'font-weight': '600'
-    });
-    bedDurationLabel.textContent = formatDurationCompact(totalInBed);
-    overlayGroup.appendChild(bedDurationLabel);
 
     container.appendChild(overlayGroup);
   });
 
-  renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour);
-  renderNowLine(container, base, colors, displayMinTime, displayMaxTime);
+  renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour, STRIP_PADDING);
+  renderNowLine(container, base, colors, displayMinTime, displayMaxTime, STRIP_PADDING);
 
   // 图例
   if (legendContainer) {
@@ -2504,7 +2416,7 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
   }
 
   // 十字线与交互
-  const cross = createCrosshair(container, colors, base);
+  const cross = createCrosshair(container, colors, base, STRIP_PADDING);
 
   function showSleepTooltip(ts) {
     cross.group.setAttribute('display', 'block');
@@ -2525,7 +2437,6 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
     let content = `<time>${formatDateTime(ts)}</time>`;
     overlapping.forEach(s => {
       let stateText;
-      const bedEnd = s.getOutOfBedTime || s.endTime;
       if (s.bedTime && ts >= s.bedTime && ts < s.startTime) {
         stateText = t('records.history.bed');
       } else if (s.getOutOfBedTime && ts > s.endTime && ts <= s.getOutOfBedTime) {
@@ -2542,8 +2453,7 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
     });
     tooltip.innerHTML = content;
     tooltip.classList.add('visible');
-    // 睡眠条/色带垂直居中，tooltip 锚点取图表区中心，避免停靠偏高
-    positionTooltip(wrap, tooltip, base.padLeft + x - wrap.scrollLeft, base.padTop + PADDING.top + base.chartH / 2);
+    positionTooltip(wrap, tooltip, base.padLeft + x - wrap.scrollLeft, base.padTop + STRIP_PADDING.top + base.chartH / 2);
     return ts;
   }
 
@@ -2552,17 +2462,18 @@ export function renderSleepChart(sleeps, container, tooltip, legendContainer, op
     tooltip.classList.remove('visible');
   }
 
-  bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showSleepTooltip, hide: hideSleepTooltip });
+  bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showSleepTooltip, hide: hideSleepTooltip, padding: STRIP_PADDING });
   subscribeCrosshairSync(container, cross, showSleepTooltip, hideSleepTooltip, base);
 }
 // ===================== 事件图 =====================
+// 事件同样没有纵轴含义：压缩为紧凑细条，事件竖线贯穿细条，标题贴在顶部。
 export function renderEventsChart(events, container, tooltip, legendContainer, options = {}) {
   const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime } = options;
   const theme = getTheme();
   const colors = chartColors(theme);
 
   const wrap = container.parentElement;
-  const base = chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour);
+  const base = chartBase(wrap, container, displayMinTime, displayMaxTime, pxPerHour, STRIP_PADDING);
   const defs = createSVGElement('defs');
   container.appendChild(defs);
   if (legendContainer) legendContainer.innerHTML = '';
@@ -2577,16 +2488,16 @@ export function renderEventsChart(events, container, tooltip, legendContainer, o
   // 事件竖线 + 顶部圆点（点击交互通过 tooltip 提供详情）
   events.forEach(ev => {
     const ex = base.xFor(ev.timestamp);
-    if (ex < PADDING.left || ex > base.width - PADDING.right) return;
+    if (ex < STRIP_PADDING.left || ex > base.width - STRIP_PADDING.right) return;
     const line = createSVGElement('line', {
-      x1: ex, y1: PADDING.top, x2: ex, y2: base.height - PADDING.bottom,
+      x1: ex, y1: STRIP_PADDING.top, x2: ex, y2: base.height - STRIP_PADDING.bottom,
       stroke: ev.color || colors.accent, 'stroke-width': 2, class: 'event-line', 'data-event-id': ev.id
     });
     line.style.pointerEvents = 'none';
     container.appendChild(line);
 
     const dot = createSVGElement('circle', {
-      cx: ex, cy: PADDING.top, r: 4, fill: ev.color || colors.accent, class: 'event-dot', 'data-event-id': ev.id
+      cx: ex, cy: STRIP_PADDING.top, r: 4, fill: ev.color || colors.accent, class: 'event-dot', 'data-event-id': ev.id
     });
     dot.style.pointerEvents = 'auto';
     dot.style.cursor = 'pointer';
@@ -2596,7 +2507,7 @@ export function renderEventsChart(events, container, tooltip, legendContainer, o
     const title = String(ev.title || '');
     const shortTitle = title.length > 12 ? title.slice(0, 12) + '…' : title;
     const label = createSVGElement('text', {
-      x: ex, y: PADDING.top - 8, 'text-anchor': 'middle',
+      x: ex, y: STRIP_PADDING.top - 4, 'text-anchor': 'middle',
       fill: ensureTextContrast(ev.color || colors.accent, colors.surface), 'font-size': '10',
       class: 'event-title-label'
     });
@@ -2604,8 +2515,8 @@ export function renderEventsChart(events, container, tooltip, legendContainer, o
     container.appendChild(label);
   });
 
-  renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour);
-  renderNowLine(container, base, colors, displayMinTime, displayMaxTime);
+  renderTimeAxis(container, base, colors, theme, displayMinTime, displayMaxTime, pxPerHour, STRIP_PADDING);
+  renderNowLine(container, base, colors, displayMinTime, displayMaxTime, STRIP_PADDING);
 
   // 图例
   if (legendContainer) {
@@ -2616,7 +2527,7 @@ export function renderEventsChart(events, container, tooltip, legendContainer, o
   }
 
   // 十字线与交互
-  const cross = createCrosshair(container, colors, base);
+  const cross = createCrosshair(container, colors, base, STRIP_PADDING);
 
   function showEventsTooltip(ts) {
     let snapped = ts;
@@ -2650,8 +2561,7 @@ export function renderEventsChart(events, container, tooltip, legendContainer, o
     if (nearest.note) content += `<div class="note">${nearest.note}</div>`;
     tooltip.innerHTML = content;
     tooltip.classList.add('visible');
-    // 事件线贯穿整高，锚点取图表区中心，避免停靠偏高并遮挡顶部事件标题
-    positionTooltip(wrap, tooltip, base.padLeft + x - wrap.scrollLeft, base.padTop + PADDING.top + base.chartH / 2);
+    positionTooltip(wrap, tooltip, base.padLeft + x - wrap.scrollLeft, base.padTop + STRIP_PADDING.top + base.chartH / 2);
     return snapped;
   }
 
@@ -2660,6 +2570,6 @@ export function renderEventsChart(events, container, tooltip, legendContainer, o
     tooltip.classList.remove('visible');
   }
 
-  bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showEventsTooltip, hide: hideEventsTooltip });
+  bindChartPointer({ container, wrap, cross, base, displayMinTime, pxPerHour, show: showEventsTooltip, hide: hideEventsTooltip, padding: STRIP_PADDING });
   subscribeCrosshairSync(container, cross, showEventsTooltip, hideEventsTooltip, base);
 }
