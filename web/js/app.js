@@ -70,6 +70,7 @@ const syncScrollCheckbox = document.getElementById('sync-scroll');
 const scrollLockCheckbox = document.getElementById('chart-scroll-lock');
 const showDoseDiffCheckbox = document.getElementById('show-dose-diff');
 const autoMoodRangeCheckbox = document.getElementById('auto-mood-range');
+const effectAggregateCheckbox = document.getElementById('effect-aggregate-view');
 
 const BASE_PX_PER_HOUR = 12;
 const MIN_PX_PER_HOUR = 3;
@@ -806,6 +807,16 @@ function initNavigation() {
     });
     updateAutoMoodRange(getTheme());
     subscribeTheme(updateAutoMoodRange);
+  }
+  if (effectAggregateCheckbox) {
+    const updateEffectAggregate = theme => {
+      effectAggregateCheckbox.checked = theme.effectPerMedPages === false;
+    };
+    effectAggregateCheckbox.addEventListener('change', () => {
+      setTheme({ effectPerMedPages: !effectAggregateCheckbox.checked }, 'ChartStyleChange');
+    });
+    updateEffectAggregate(getTheme());
+    subscribeTheme(updateEffectAggregate);
   }
 }
 

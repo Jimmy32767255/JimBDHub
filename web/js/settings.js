@@ -586,22 +586,6 @@ function bindConnectMoodDotsControl() {
   subscribeTheme(updateUIFromTheme);
 }
 
-function bindEffectPerMedPagesControl() {
-  const checkbox = document.getElementById('effect-per-med-pages');
-  if (!checkbox) return;
-
-  function updateUIFromTheme(theme) {
-    checkbox.checked = theme.effectPerMedPages !== false;
-  }
-
-  checkbox.addEventListener('change', () => {
-    setTheme({ effectPerMedPages: checkbox.checked }, 'ChartStyleChange');
-  });
-
-  updateUIFromTheme(getTheme());
-  subscribeTheme(updateUIFromTheme);
-}
-
 function bindAutoMedLogControl() {
   const checkbox = document.getElementById('auto-med-log');
   if (!checkbox) return;
@@ -1644,7 +1628,6 @@ export function initSettings() {
   bindDisplayControls();
   bindFormatControls();
   bindConnectMoodDotsControl();
-  bindEffectPerMedPagesControl();
   bindAutoMedLogControl();
   bindEteControls();
   bindDepletionReminderDaysControl();

@@ -143,6 +143,10 @@
                       <input type="checkbox" id="show-dose-diff">
                       <span data-i18n="chart.showDoseDiff">服药误差</span>
                     </label>
+                    <label class="chart-checkbox">
+                      <input type="checkbox" id="effect-aggregate-view">
+                      <span data-i18n="chart.effectAggregateView">聚合视图</span>
+                    </label>
                   </div>
                 </div>
                 <div class="chart-legend" id="effect-legend"></div>
@@ -866,13 +870,6 @@
               <h4 data-i18n="settings.meds.eteThreshold">启动 ETE 触发阈值（目标值的百分比）</h4>
               <label for="ete-threshold"></label><input type="number" id="ete-threshold" min="1" max="100" step="1" class="form-field u-max-w-100">
               <small class="form-hint" data-i18n="settings.meds.eteThresholdHint">药效低于「目标 × 该百分比」时触发提示，默认 10%</small>
-            </div>
-            <div class="setting-group">
-              <label class="checkbox-field">
-                <input type="checkbox" id="effect-per-med-pages" checked>
-                <span data-i18n="settings.chart.effectPerMedPages">药效视图按药分页</span>
-              </label>
-              <small class="form-hint" data-i18n="settings.chart.effectPerMedPagesHint">开启后药效图每次只显示一种药，在标题旁用翻页键切换；关闭后仍将所有药叠加在同一张图中</small>
             </div>
             <div class="setting-group">
               <small class="form-hint" id="body-weight-latest-hint" data-i18n="settings.meds.bodyWeightLatest"></small>
