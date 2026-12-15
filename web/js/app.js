@@ -1,5 +1,5 @@
 import { store, getMaxLoadedRecords, updateSamplingRate } from './store.js';
-import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, listEffectMedKeys, filterDosesByMed, computeChartGridColumns, computeChartGridSpans, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
+import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, listEffectMedKeys, filterEffectMedPages, filterDosesByMed, computeChartGridColumns, computeChartGridSpans, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
 import { initMeds, predictDepletion } from './meds.js';
 import { collectEteForChart } from './ete.js';
 import { initRecords } from './records.js';
@@ -71,6 +71,12 @@ const scrollLockCheckbox = document.getElementById('chart-scroll-lock');
 const showDoseDiffCheckbox = document.getElementById('show-dose-diff');
 const autoMoodRangeCheckbox = document.getElementById('auto-mood-range');
 const effectAggregateCheckbox = document.getElementById('effect-aggregate-view');
+const effectMedModal = document.getElementById('effect-med-modal');
+const effectMedPicker = document.getElementById('effect-med-picker');
+const effectMedSearch = document.getElementById('effect-med-search');
+const effectMedList = document.getElementById('effect-med-list');
+const effectMedEmpty = document.getElementById('effect-med-empty');
+const effectMedCancel = document.getElementById('effect-med-cancel');
 
 const BASE_PX_PER_HOUR = 12;
 const MIN_PX_PER_HOUR = 3;
@@ -289,32 +295,73 @@ function saveEffectMedPage(index) {
 
 function updateEffectPager() {
   const pager = document.getElementById('effect-pager');
-  const info = document.getElementById('effect-page-info');
-  const prevBtn = document.getElementById('effect-prev');
-  const nextBtn = document.getElementById('effect-next');
-  if (!pager || !info || !prevBtn || !nextBtn) return;
+  const picker = document.getElementById('effect-med-picker');
+  if (!pager || !picker) return;
   const medNameEl = document.getElementById('effect-page-med');
   const usePages = getTheme().effectPerMedPages !== false;
   const visible = usePages && effectMedPages.length > 0;
   pager.classList.toggle('hidden', !visible);
   if (!visible) return;
   if (currentEffectMedIndex === null) return;
-  prevBtn.disabled = currentEffectMedIndex <= 0;
-  nextBtn.disabled = currentEffectMedIndex >= effectMedPages.length - 1;
-  info.textContent = t('chart.pageInfo')
-    .replace('{current}', String(currentEffectMedIndex + 1))
-    .replace('{total}', String(effectMedPages.length));
   const med = effectMedPages[currentEffectMedIndex];
   if (medNameEl) medNameEl.textContent = med ? med.name : '';
-  pager.title = med ? med.name : '';
+  picker.title = med ? med.name : '';
 }
 
-function goToEffectMedPage(delta) {
-  if (currentEffectMedIndex === null) return;
-  const next = Math.max(0, Math.min(effectMedPages.length - 1, currentEffectMedIndex + delta));
-  if (next === currentEffectMedIndex) return;
-  currentEffectMedIndex = next;
-  saveEffectMedPage(currentEffectMedIndex);
+function renderEffectMedList() {
+  if (!effectMedList) return;
+  const query = effectMedSearch ? effectMedSearch.value : '';
+  const pages = filterEffectMedPages(effectMedPages, query);
+  effectMedList.innerHTML = '';
+  if (effectMedEmpty) effectMedEmpty.hidden = pages.length > 0;
+  const currentMed = currentEffectMedIndex !== null ? effectMedPages[currentEffectMedIndex] : null;
+  pages.forEach(med => {
+    const index = effectMedPages.indexOf(med);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'effect-med-option';
+    btn.setAttribute('role', 'option');
+    const isCurrent = currentMed && currentMed.key === med.key;
+    if (isCurrent) {
+      btn.classList.add('is-current');
+      btn.setAttribute('aria-selected', 'true');
+    } else {
+      btn.setAttribute('aria-selected', 'false');
+    }
+    const nameEl = document.createElement('span');
+    nameEl.textContent = med.name;
+    btn.appendChild(nameEl);
+    if (isCurrent) {
+      const tag = document.createElement('span');
+      tag.className = 'effect-med-current-tag';
+      tag.textContent = t('chart.effectMedCurrent');
+      btn.appendChild(tag);
+    }
+    btn.addEventListener('click', () => selectEffectMed(index));
+    effectMedList.appendChild(btn);
+  });
+}
+
+function openEffectMedModal() {
+  if (!effectMedModal || effectMedPages.length === 0) return;
+  effectMedModal.hidden = false;
+  if (effectMedSearch) effectMedSearch.value = '';
+  renderEffectMedList();
+  effectMedPicker?.setAttribute('aria-expanded', 'true');
+  effectMedSearch?.focus();
+}
+
+function closeEffectMedModal() {
+  if (!effectMedModal || effectMedModal.hidden) return;
+  effectMedModal.hidden = true;
+  effectMedPicker?.setAttribute('aria-expanded', 'false');
+}
+
+function selectEffectMed(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= effectMedPages.length) return;
+  currentEffectMedIndex = index;
+  saveEffectMedPage(index);
+  closeEffectMedModal();
   drawChart();
 }
 
@@ -742,8 +789,15 @@ function initNavigation() {
   setupLongPress(document.getElementById('zoom-in'), () => { zoomIn(); drawChart(); });
   setupLongPress(document.getElementById('zoom-out'), () => { zoomOut(); drawChart(); });
 
-  document.getElementById('effect-prev')?.addEventListener('click', () => goToEffectMedPage(-1));
-  document.getElementById('effect-next')?.addEventListener('click', () => goToEffectMedPage(1));
+  effectMedPicker?.addEventListener('click', openEffectMedModal);
+  effectMedCancel?.addEventListener('click', closeEffectMedModal);
+  effectMedSearch?.addEventListener('input', renderEffectMedList);
+  effectMedModal?.querySelector('.modal-backdrop')?.addEventListener('click', closeEffectMedModal);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && effectMedModal && !effectMedModal.hidden) {
+      closeEffectMedModal();
+    }
+  });
 
   const prevPageBtn = document.getElementById('chart-prev-page');
   const nextPageBtn = document.getElementById('chart-next-page');
@@ -1057,6 +1111,9 @@ function continueInit() {
   subscribe(() => {
     updateDOM();
     pageTitle.textContent = t('page.' + (location.hash.slice(1) || 'overview'));
+    if (effectMedModal && !effectMedModal.hidden) {
+      renderEffectMedList();
+    }
     if (views.overview.classList.contains('view-active')) {
       drawChart();
     }

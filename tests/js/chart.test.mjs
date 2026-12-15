@@ -253,6 +253,21 @@ export const tests = [
     }
   },
   {
+    name: 'filterEffectMedPages 按名称/键忽略大小写筛选并支持空查询',
+    fn() {
+      const pages = [
+        { key: 'm1', medicationId: 'm1', name: 'Lithium' },
+        { key: 'm2', medicationId: 'm2', name: '药B' }
+      ];
+      deepEqual(chart.filterEffectMedPages(pages, '').map(p => p.key), ['m1', 'm2']);
+      deepEqual(chart.filterEffectMedPages(pages, '  ').map(p => p.key), ['m1', 'm2']);
+      deepEqual(chart.filterEffectMedPages(pages, 'lith').map(p => p.key), ['m1']);
+      deepEqual(chart.filterEffectMedPages(pages, '药b').map(p => p.key), ['m2']);
+      equal(chart.filterEffectMedPages(pages, '不存在').length, 0);
+      equal(chart.filterEffectMedPages(null, 'x').length, 0);
+    }
+  },
+  {
     name: 'computeChartGridColumns 按横屏宽度与可见数量决定列数且不产生空位',
     fn() {
       equal(chart.computeChartGridColumns(4, 700), 1);

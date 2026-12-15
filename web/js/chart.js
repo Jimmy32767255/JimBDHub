@@ -1703,6 +1703,19 @@ export function listEffectMedKeys(doses, meds = null) {
   });
 }
 
+// 按名称/键筛选药效页，供药品选择弹窗搜索复用；空查询返回全部副本。
+export function filterEffectMedPages(pages, query) {
+  const list = Array.isArray(pages) ? pages : [];
+  const normalized = String(query || '').trim().toLowerCase();
+  if (!normalized) return list.slice();
+  return list.filter(p => {
+    if (!p) return false;
+    return String(p.name || '').toLowerCase().includes(normalized)
+      || String(p.key || '').toLowerCase().includes(normalized)
+      || String(p.medicationId || '').toLowerCase().includes(normalized);
+  });
+}
+
 // 筛选属于指定药物键的剂量（预测剂量、历史剂量、实际剂量统一口径）。
 export function filterDosesByMed(doses, medKey) {
   if (medKey == null) return Array.isArray(doses) ? doses.slice() : [];

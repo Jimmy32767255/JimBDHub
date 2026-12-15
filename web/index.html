@@ -129,10 +129,10 @@
                 <div class="effect-title-row chart-title-row">
                   <h3 data-i18n="chart.effectTitle">药效</h3>
                   <div class="effect-pager hidden" id="effect-pager">
-                    <button type="button" class="page-btn" id="effect-prev" aria-label="上一页" data-i18n-aria="chart.prevPage">‹</button>
-                    <span class="page-info effect-med-name" id="effect-page-med"></span>
-                    <span class="page-info" id="effect-page-info">1 / 1</span>
-                    <button type="button" class="page-btn" id="effect-next" aria-label="下一页" data-i18n-aria="chart.nextPage">›</button>
+                    <button type="button" class="effect-med-picker" id="effect-med-picker" aria-haspopup="dialog" aria-expanded="false">
+                      <span class="effect-med-name" id="effect-page-med"></span>
+                      <span class="effect-med-picker-caret" aria-hidden="true">▾</span>
+                    </button>
                   </div>
                   <div class="chart-title-toggles">
                     <label class="chart-checkbox">
@@ -1377,6 +1377,22 @@
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" id="mdexport-cancel" data-i18n="common.cancel">取消</button>
         <button type="button" class="btn btn-primary" id="mdexport-confirm" data-i18n="settings.mdexport.export">导出</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="effect-med-modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-content effect-med-modal-content">
+      <h3 data-i18n="chart.effectMedModalTitle">选择药品</h3>
+      <div class="form-field">
+        <label class="form-label" for="effect-med-search" data-i18n="chart.effectMedSearch">搜索药品</label>
+        <input type="text" id="effect-med-search" data-i18n-placeholder="chart.effectMedSearchPlaceholder" placeholder="输入药品名称..." autocomplete="off">
+      </div>
+      <div class="effect-med-list" id="effect-med-list" role="listbox" aria-label="药品列表"></div>
+      <p class="form-hint effect-med-empty" id="effect-med-empty" hidden data-i18n="chart.effectMedEmpty">没有匹配的药品</p>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="effect-med-cancel" data-i18n="common.cancel">取消</button>
       </div>
     </div>
   </div>
