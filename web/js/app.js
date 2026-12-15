@@ -1,6 +1,7 @@
 import { store, getMaxLoadedRecords, updateSamplingRate } from './store.js';
-import { renderMoodChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
+import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, listEffectMedKeys, filterEffectMedPages, filterDosesByMed, computeChartGridColumns, computeChartGridSpans, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
 import { initMeds, predictDepletion } from './meds.js';
+import { collectEteForChart } from './ete.js';
 import { initRecords } from './records.js';
 import { initSettings } from './settings.js';
 import { initI18n, t, subscribe, updateDOM } from './i18n.js';
@@ -11,6 +12,7 @@ import { initAbout } from './about.js';
 import { initMdExport } from './mdexport.js';
 import { platform } from './platform.js';
 import { showAlert } from './dialog.js';
+import { setupUnlockUI, showUnlock, hideUnlock, restartAutoLock } from './unlock.js';
 
 const views = {
   overview: document.getElementById('overview-view'),
@@ -27,6 +29,12 @@ const chartViews = {
     tooltip: document.getElementById('mood-chart-tooltip'),
     legend: document.getElementById('mood-legend'),
     panel: document.getElementById('mood-chart-panel')
+  },
+  weight: {
+    svg: document.getElementById('weight-chart'),
+    tooltip: document.getElementById('weight-chart-tooltip'),
+    legend: document.getElementById('weight-legend'),
+    panel: document.getElementById('weight-chart-panel')
   },
   effect: {
     svg: document.getElementById('effect-chart'),
@@ -47,19 +55,28 @@ const chartViews = {
     panel: document.getElementById('events-chart-panel')
   }
 };
-const chartDisclaimer = document.getElementById('chart-disclaimer');
 const sidebar = document.getElementById('sidebar');
 const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
 const menuToggle = document.getElementById('menu-toggle');
 
 const SIDEBAR_COLLAPSED_KEY = 'jimbdhub_sidebar_collapsed';
 const showMoodCheckbox = document.getElementById('show-mood');
+const showWeightCheckbox = document.getElementById('show-weight');
 const showEffectCheckbox = document.getElementById('show-effect');
 const showSleepCheckbox = document.getElementById('show-sleep');
 const showEventsCheckbox = document.getElementById('show-events');
 const showForwardCheckbox = document.getElementById('show-forward');
 const syncScrollCheckbox = document.getElementById('sync-scroll');
 const scrollLockCheckbox = document.getElementById('chart-scroll-lock');
+const showDoseDiffCheckbox = document.getElementById('show-dose-diff');
+const autoMoodRangeCheckbox = document.getElementById('auto-mood-range');
+const effectAggregateCheckbox = document.getElementById('effect-aggregate-view');
+const effectMedModal = document.getElementById('effect-med-modal');
+const effectMedPicker = document.getElementById('effect-med-picker');
+const effectMedSearch = document.getElementById('effect-med-search');
+const effectMedList = document.getElementById('effect-med-list');
+const effectMedEmpty = document.getElementById('effect-med-empty');
+const effectMedCancel = document.getElementById('effect-med-cancel');
 
 const BASE_PX_PER_HOUR = 12;
 const MIN_PX_PER_HOUR = 3;
@@ -71,7 +88,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const SHOW_FORWARD_KEY = 'jimbdhub_show_forward';
 const SYNC_SCROLL_KEY = 'jimbdhub_sync_scroll';
+const SHOW_DOSE_DIFF_KEY = 'jimbdhub_show_dose_diff';
+const VIEW_VISIBILITY_KEY = 'jimbdhub_chart_view_visibility';
 const PAGE_KEY = 'jimbdhub_chart_page';
+const EFFECT_MED_PAGE_KEY = 'jimbdhub_effect_med_page';
+let currentEffectMedIndex = null;
+let effectMedPages = [];
 const PAGE_SIZE_MS = MAX_MOOD_RANGE_MS;
 let currentPage = null;
 let totalPages = 1;
@@ -180,6 +202,20 @@ function saveShowForward(value) {
   } catch {}
 }
 
+function loadShowDoseDiff() {
+  try {
+    return localStorage.getItem(SHOW_DOSE_DIFF_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveShowDoseDiff(value) {
+  try {
+    localStorage.setItem(SHOW_DOSE_DIFF_KEY, value ? 'true' : 'false');
+  } catch {}
+}
+
 function loadSyncScroll() {
   try {
     return localStorage.getItem(SYNC_SCROLL_KEY) === 'true';
@@ -192,6 +228,43 @@ function saveSyncScroll(value) {
   try {
     localStorage.setItem(SYNC_SCROLL_KEY, value ? 'true' : 'false');
   } catch {}
+}
+
+// 概览页四个视图显隐开关的默认状态（与 HTML 中默认勾选保持一致）
+const DEFAULT_VIEW_VISIBILITY = { mood: true, weight: true, effect: true, sleep: true, events: true };
+
+function loadViewVisibility() {
+  try {
+    const raw = localStorage.getItem(VIEW_VISIBILITY_KEY);
+    if (!raw) return { ...DEFAULT_VIEW_VISIBILITY };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_VIEW_VISIBILITY };
+    return {
+      mood: parsed.mood !== false,
+      weight: parsed.weight !== false,
+      effect: parsed.effect !== false,
+      sleep: parsed.sleep !== false,
+      events: parsed.events !== false
+    };
+  } catch {
+    return { ...DEFAULT_VIEW_VISIBILITY };
+  }
+}
+
+function saveViewVisibility(value) {
+  try {
+    localStorage.setItem(VIEW_VISIBILITY_KEY, JSON.stringify(value));
+  } catch {}
+}
+
+function persistViewVisibility() {
+  saveViewVisibility({
+    mood: showMoodCheckbox.checked,
+    weight: showWeightCheckbox.checked,
+    effect: showEffectCheckbox.checked,
+    sleep: showSleepCheckbox.checked,
+    events: showEventsCheckbox.checked
+  });
 }
 
 function loadPage() {
@@ -207,6 +280,91 @@ function savePage(page) {
   try { localStorage.setItem(PAGE_KEY, String(page)); } catch {}
 }
 
+function loadEffectMedPage() {
+  try {
+    const raw = localStorage.getItem(EFFECT_MED_PAGE_KEY);
+    if (raw === null) return null;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  } catch { return null; }
+}
+
+function saveEffectMedPage(index) {
+  try { localStorage.setItem(EFFECT_MED_PAGE_KEY, String(index)); } catch {}
+}
+
+function updateEffectPager() {
+  const pager = document.getElementById('effect-pager');
+  const picker = document.getElementById('effect-med-picker');
+  if (!pager || !picker) return;
+  const medNameEl = document.getElementById('effect-page-med');
+  const usePages = getTheme().effectPerMedPages !== false;
+  const visible = usePages && effectMedPages.length > 0;
+  pager.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  if (currentEffectMedIndex === null) return;
+  const med = effectMedPages[currentEffectMedIndex];
+  if (medNameEl) medNameEl.textContent = med ? med.name : '';
+  picker.title = med ? med.name : '';
+}
+
+function renderEffectMedList() {
+  if (!effectMedList) return;
+  const query = effectMedSearch ? effectMedSearch.value : '';
+  const pages = filterEffectMedPages(effectMedPages, query);
+  effectMedList.innerHTML = '';
+  if (effectMedEmpty) effectMedEmpty.hidden = pages.length > 0;
+  const currentMed = currentEffectMedIndex !== null ? effectMedPages[currentEffectMedIndex] : null;
+  pages.forEach(med => {
+    const index = effectMedPages.indexOf(med);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'effect-med-option';
+    btn.setAttribute('role', 'option');
+    const isCurrent = currentMed && currentMed.key === med.key;
+    if (isCurrent) {
+      btn.classList.add('is-current');
+      btn.setAttribute('aria-selected', 'true');
+    } else {
+      btn.setAttribute('aria-selected', 'false');
+    }
+    const nameEl = document.createElement('span');
+    nameEl.textContent = med.name;
+    btn.appendChild(nameEl);
+    if (isCurrent) {
+      const tag = document.createElement('span');
+      tag.className = 'effect-med-current-tag';
+      tag.textContent = t('chart.effectMedCurrent');
+      btn.appendChild(tag);
+    }
+    btn.addEventListener('click', () => selectEffectMed(index));
+    effectMedList.appendChild(btn);
+  });
+}
+
+function openEffectMedModal() {
+  if (!effectMedModal || effectMedPages.length === 0) return;
+  effectMedModal.hidden = false;
+  if (effectMedSearch) effectMedSearch.value = '';
+  renderEffectMedList();
+  effectMedPicker?.setAttribute('aria-expanded', 'true');
+  effectMedSearch?.focus();
+}
+
+function closeEffectMedModal() {
+  if (!effectMedModal || effectMedModal.hidden) return;
+  effectMedModal.hidden = true;
+  effectMedPicker?.setAttribute('aria-expanded', 'false');
+}
+
+function selectEffectMed(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= effectMedPages.length) return;
+  currentEffectMedIndex = index;
+  saveEffectMedPage(index);
+  closeEffectMedModal();
+  drawChart();
+}
+
 function getPaginationBounds(records, sleeps, events) {
   const range = getChartTimeRange(records, sleeps, events);
   const totalSpan = range.max - range.min;
@@ -220,11 +378,16 @@ function filterDataForPage(records, sleeps, events, page, globalRange) {
 
   const pageRecords = records.filter(r => r.timestamp >= pageStart && r.timestamp <= pageEnd);
 
-  // Boundary records from adjacent pages to keep the curve slope continuous
+  // 边界记录（上一页最后一条 / 下一页第一条）用于保持曲线跨页斜率连续。
+  // 只允许情绪记录：服药记录没有 value 字段，混入曲线会产生 NaN 坐标，
+  // 而 SVG 对含 NaN 的路径整条不渲染，导致开启“连接情绪数据点”后曲线完全消失。
+  const isMoodBoundary = r => r.type !== 'medication' && r.type !== 'weight' && Number.isFinite(r.value);
   const prevRecord = records
+    .filter(isMoodBoundary)
     .filter(r => r.timestamp < pageStart)
     .sort((a, b) => b.timestamp - a.timestamp)[0] || null;
   const nextRecord = records
+    .filter(isMoodBoundary)
     .filter(r => r.timestamp > pageEnd)
     .sort((a, b) => a.timestamp - b.timestamp)[0] || null;
 
@@ -341,19 +504,13 @@ function getChartTimeRange(records, sleeps, events) {
 
 let _viewRestored = false;
 
-function updateChartDisclaimer() {
-  if (!chartDisclaimer) return;
-  const { connectMoodDots } = getTheme();
-  const moodKey = connectMoodDots !== false ? 'chart.disclaimer.connected' : 'chart.disclaimer.dotsOnly';
-  chartDisclaimer.textContent = t(moodKey) + ' ' + t('chart.disclaimer.effect');
-}
-
 function computeDepletionData() {
   return store.data.meds
     .map((med, idx) => {
       const depletionTs = predictDepletion(med);
       if (!depletionTs || depletionTs <= 0) return null;
       return {
+        medId: med.id || med.name,
         medName: med.name,
         depletionTime: depletionTs,
         medIndex: idx,
@@ -361,6 +518,26 @@ function computeDepletionData() {
       };
     })
     .filter(Boolean);
+}
+
+// 让主图表网格按可见面板数量与容器宽度自适应：
+// 逐行铺满，末行不足时用跨列补齐，避免横屏下右侧留下空位。
+function updateChartGridLayout() {
+  const grid = document.getElementById('charts-grid');
+  if (!grid) return;
+  const keys = ['mood', 'weight', 'effect'];
+  const visibleKeys = keys.filter(key => chartViews[key].panel && !chartViews[key].panel.classList.contains('hidden'));
+  const width = Number(grid.clientWidth) || Number(window.innerWidth) || 0;
+  const cols = computeChartGridColumns(visibleKeys.length, width);
+  const spans = computeChartGridSpans(visibleKeys.length, cols);
+  grid.style.setProperty('--chart-cols', String(cols));
+  keys.forEach(key => {
+    if (chartViews[key].panel) chartViews[key].panel.style.gridColumn = '';
+  });
+  visibleKeys.forEach((key, idx) => {
+    const span = spans[idx] || 1;
+    if (span > 1) chartViews[key].panel.style.gridColumn = `span ${span}`;
+  });
 }
 
 function drawChart() {
@@ -449,15 +626,20 @@ function drawChart() {
   const chartOptions = { pxPerHour: currentPxPerHour, ...displayRange };
 
   const showMood = showMoodCheckbox.checked;
+  const showWeight = showWeightCheckbox.checked;
   const showEffect = showEffectCheckbox.checked;
   const showSleep = showSleepCheckbox.checked;
   const showEvents = showEventsCheckbox.checked;
 
   // 面板显隐（隐藏时清空内容，重新显示时再渲染）
   chartViews.mood.panel.classList.toggle('hidden', !showMood);
+  chartViews.weight.panel.classList.toggle('hidden', !showWeight);
   chartViews.effect.panel.classList.toggle('hidden', !showEffect);
   chartViews.sleep.panel.classList.toggle('hidden', !showSleep);
   chartViews.events.panel.classList.toggle('hidden', !showEvents);
+  const stripsEl = document.getElementById('chart-strips');
+  if (stripsEl) stripsEl.classList.toggle('hidden', !showSleep && !showEvents);
+  updateChartGridLayout();
 
   if (showMood) {
     renderMoodChart(pageData.records, chartViews.mood.svg, chartViews.mood.tooltip, chartViews.mood.legend, {
@@ -469,13 +651,49 @@ function drawChart() {
     chartViews.mood.legend.innerHTML = '';
   }
 
+  if (showWeight) {
+    renderWeightChart(pageData.records, chartViews.weight.svg, chartViews.weight.tooltip, chartViews.weight.legend, chartOptions);
+  } else {
+    chartViews.weight.svg.innerHTML = '';
+    chartViews.weight.legend.innerHTML = '';
+  }
+
   if (showEffect) {
-    renderEffectChart([...pageData.doses, ...projectedDoses], chartViews.effect.svg, chartViews.effect.tooltip, chartViews.effect.legend, {
+    const allEffectDoses = [...pageData.doses, ...projectedDoses];
+    const perMedPages = getTheme().effectPerMedPages !== false;
+    // 药页只从当前可视区间内实际会渲染的剂量生成，避免未来预测剂量造出没有曲线的空页
+    const effectDosesInView = allEffectDoses.filter(d => d.timestamp <= displayRange.displayMaxTime);
+    effectMedPages = perMedPages ? listEffectMedKeys(effectDosesInView, store.data.meds) : [];
+    if (perMedPages && effectMedPages.length > 0) {
+      const saved = loadEffectMedPage();
+      if (saved !== null) currentEffectMedIndex = saved;
+      else if (currentEffectMedIndex === null) currentEffectMedIndex = effectMedPages.length - 1;
+      else if (currentEffectMedIndex >= effectMedPages.length) currentEffectMedIndex = 0;
+      currentEffectMedIndex = Math.max(0, Math.min(currentEffectMedIndex, effectMedPages.length - 1));
+    } else {
+      currentEffectMedIndex = 0;
+    }
+    updateEffectPager();
+    const currentMedKey = perMedPages && effectMedPages.length ? effectMedPages[currentEffectMedIndex].key : null;
+    const effectDoses = currentMedKey ? filterDosesByMed(allEffectDoses, currentMedKey) : allEffectDoses;
+    const effectMarkers = currentMedKey ? filterDosesByMed(pageData.doses, currentMedKey) : pageData.doses;
+    const effectDepletion = currentMedKey
+      ? computeDepletionData().filter(dep => dep.medId === currentMedKey || dep.medName === currentMedKey)
+      : computeDepletionData();
+    const effectEte = currentMedKey
+      ? collectEteForChart().filter(item => (item.med.id || item.med.name) === currentMedKey)
+      : collectEteForChart();
+    renderEffectChart(effectDoses, chartViews.effect.svg, chartViews.effect.tooltip, chartViews.effect.legend, {
       ...chartOptions,
-      markerDoses: pageData.doses,
-      depletionData: computeDepletionData()
+      markerDoses: effectMarkers,
+      depletionData: effectDepletion,
+      showDoseDiff: showDoseDiffCheckbox?.checked === true,
+      eteItems: effectEte,
+      medKey: currentMedKey
     });
   } else {
+    effectMedPages = [];
+    updateEffectPager();
     chartViews.effect.svg.innerHTML = '';
     chartViews.effect.legend.innerHTML = '';
   }
@@ -496,7 +714,7 @@ function drawChart() {
 
   // 滚动与十字线同步接线
   setChartSyncEnabled(syncScrollCheckbox.checked);
-  ['mood', 'effect', 'sleep', 'events'].forEach(key => {
+  ['mood', 'weight', 'effect', 'sleep', 'events'].forEach(key => {
     registerChartWrap(chartViews[key].svg.parentElement);
   });
 
@@ -521,7 +739,6 @@ function drawChart() {
   saveViewPosition();
   savePage(currentPage);
   updatePageControls();
-  updateChartDisclaimer();
 }
 
 function setupLongPress(el, action) {
@@ -572,6 +789,16 @@ function initNavigation() {
   setupLongPress(document.getElementById('zoom-in'), () => { zoomIn(); drawChart(); });
   setupLongPress(document.getElementById('zoom-out'), () => { zoomOut(); drawChart(); });
 
+  effectMedPicker?.addEventListener('click', openEffectMedModal);
+  effectMedCancel?.addEventListener('click', closeEffectMedModal);
+  effectMedSearch?.addEventListener('input', renderEffectMedList);
+  effectMedModal?.querySelector('.modal-backdrop')?.addEventListener('click', closeEffectMedModal);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && effectMedModal && !effectMedModal.hidden) {
+      closeEffectMedModal();
+    }
+  });
+
   const prevPageBtn = document.getElementById('chart-prev-page');
   const nextPageBtn = document.getElementById('chart-next-page');
   if (prevPageBtn) {
@@ -583,11 +810,27 @@ function initNavigation() {
 
   updateZoomDisplay();
 
-  // 复选框控制图表显示
-  showMoodCheckbox.addEventListener('change', drawChart);
-  showEffectCheckbox.addEventListener('change', drawChart);
-  showSleepCheckbox.addEventListener('change', drawChart);
-  showEventsCheckbox.addEventListener('change', drawChart);
+  // 复选框控制图表显示（同时持久化显示状态）
+  showMoodCheckbox.addEventListener('change', () => {
+    persistViewVisibility();
+    drawChart();
+  });
+  showWeightCheckbox.addEventListener('change', () => {
+    persistViewVisibility();
+    drawChart();
+  });
+  showEffectCheckbox.addEventListener('change', () => {
+    persistViewVisibility();
+    drawChart();
+  });
+  showSleepCheckbox.addEventListener('change', () => {
+    persistViewVisibility();
+    drawChart();
+  });
+  showEventsCheckbox.addEventListener('change', () => {
+    persistViewVisibility();
+    drawChart();
+  });
   showForwardCheckbox.addEventListener('change', () => {
     saveShowForward(showForwardCheckbox.checked);
     drawChart();
@@ -597,11 +840,37 @@ function initNavigation() {
       setTheme({ scrollLock: scrollLockCheckbox.checked }, 'DisplayChange');
     });
   }
+  if (showDoseDiffCheckbox) {
+    showDoseDiffCheckbox.addEventListener('change', () => {
+      saveShowDoseDiff(showDoseDiffCheckbox.checked);
+      drawChart();
+    });
+  }
   if (syncScrollCheckbox) {
     syncScrollCheckbox.addEventListener('change', () => {
       saveSyncScroll(syncScrollCheckbox.checked);
       setChartSyncEnabled(syncScrollCheckbox.checked);
     });
+  }
+  if (autoMoodRangeCheckbox) {
+    const updateAutoMoodRange = theme => {
+      autoMoodRangeCheckbox.checked = theme.autoMoodRange !== false;
+    };
+    autoMoodRangeCheckbox.addEventListener('change', () => {
+      setTheme({ autoMoodRange: autoMoodRangeCheckbox.checked }, 'ChartStyleChange');
+    });
+    updateAutoMoodRange(getTheme());
+    subscribeTheme(updateAutoMoodRange);
+  }
+  if (effectAggregateCheckbox) {
+    const updateEffectAggregate = theme => {
+      effectAggregateCheckbox.checked = theme.effectPerMedPages === false;
+    };
+    effectAggregateCheckbox.addEventListener('change', () => {
+      setTheme({ effectPerMedPages: !effectAggregateCheckbox.checked }, 'ChartStyleChange');
+    });
+    updateEffectAggregate(getTheme());
+    subscribeTheme(updateEffectAggregate);
   }
 }
 
@@ -688,6 +957,13 @@ async function init() {
   await initI18n();
   initTheme();
 
+  // 已启用数据加密：先显示全屏解锁界面，解锁成功后由 onUnlocked 继续初始化
+  if (store.hasPassword()) {
+    setupUnlockUI(onUnlocked);
+    showUnlock();
+    return;
+  }
+
   const needs = store.checkNeedsUpgrade();
   if (needs) {
     const blockingEl = document.getElementById('upgrade-blocking');
@@ -696,7 +972,7 @@ async function init() {
 
     const performUpgrade = async () => {
       try {
-        store.init();
+        await store.init();
         if (blockingEl) blockingEl.hidden = true;
         await showAlert(t('app.upgrade.success'));
         continueInit();
@@ -726,12 +1002,58 @@ async function init() {
     return;
   }
 
-  store.init();
+  await store.init();
   continueInit();
 }
 
+// ===== 数据加密解锁与会话自动锁定 =====
+let appStarted = false;
+let lastAutoLockTimeout = null;
+
+// 解锁成功回调：加载数据后继续初始化；自动锁定后再次解锁则仅重载数据并重绘
+async function onUnlocked() {
+  await store.init();
+  hideUnlock();
+  if (!appStarted) {
+    appStarted = true;
+    continueInit();
+  } else {
+    drawChart();
+  }
+  startAutoLock();
+}
+
+function getAutoLockMinutes() {
+  // 未启用加密或未解锁时不做自动锁定
+  if (!store.hasPassword()) return -1;
+  const v = getTheme().autoLockTimeout;
+  return typeof v === 'number' ? v : -1;
+}
+
+function onAutoLocked() {
+  if (!store.isUnlocked()) return;
+  store.lock();
+  showUnlock();
+}
+
+function startAutoLock() {
+  if (!store.hasPassword() || !store.isUnlocked()) return;
+  restartAutoLock(getAutoLockMinutes, onAutoLocked);
+}
+
 function continueInit() {
+  // 恢复概览页视图显隐状态
+  const viewVisibility = loadViewVisibility();
+  showMoodCheckbox.checked = viewVisibility.mood;
+  showWeightCheckbox.checked = viewVisibility.weight;
+  showEffectCheckbox.checked = viewVisibility.effect;
+  showSleepCheckbox.checked = viewVisibility.sleep;
+  showEventsCheckbox.checked = viewVisibility.events;
+
   showForwardCheckbox.checked = loadShowForward();
+  if (showDoseDiffCheckbox) {
+    showDoseDiffCheckbox.checked = loadShowDoseDiff();
+  }
   if (syncScrollCheckbox) {
     syncScrollCheckbox.checked = loadSyncScroll();
   }
@@ -788,14 +1110,21 @@ function continueInit() {
   });
   subscribe(() => {
     updateDOM();
-    updateChartDisclaimer();
     pageTitle.textContent = t('page.' + (location.hash.slice(1) || 'overview'));
+    if (effectMedModal && !effectMedModal.hidden) {
+      renderEffectMedList();
+    }
     if (views.overview.classList.contains('view-active')) {
       drawChart();
     }
   });
   subscribeTheme(() => {
-    updateChartDisclaimer();
+    // 自动锁定时间发生变化时重新计时
+    const timeout = getTheme().autoLockTimeout;
+    if (timeout !== lastAutoLockTimeout) {
+      lastAutoLockTimeout = timeout;
+      if (store.hasPassword() && store.isUnlocked()) startAutoLock();
+    }
     if (views.overview.classList.contains('view-active')) {
       drawChart();
     }

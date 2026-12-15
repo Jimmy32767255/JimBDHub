@@ -1,9 +1,10 @@
 import { generateId } from './store.js';
+import { ensureMedBoards } from './medInventory.js';
 
 // dbUpgrade.js 不直接调用 t()，避免 i18n 初始化前加载失败。
 const LEGACY_MED_NAME = '药物';
 
-const CURRENT_DB_VERSION = 2;
+const CURRENT_DB_VERSION = 4;
 
 function isLegacyMoodWithMedication(r) {
   return r && (r.medication || r.medicationName || r.medicationAmount !== undefined || r.medicationUnit) && !Array.isArray(r.doses);
@@ -87,7 +88,7 @@ function normalizeMed(m) {
   const onset = m.onsetHours ?? 1;
   const peak = m.peakHours ?? 2;
   const halfLife = m.halfLifeHours ?? 12;
-  return {
+  const out = {
     ...m,
     tags: Array.isArray(m.tags) ? m.tags : [],
     dosePerTablet: m.dosePerTablet ?? 1,
@@ -99,8 +100,14 @@ function normalizeMed(m) {
     halfLifeMinHours: m.halfLifeMinHours ?? halfLife,
     halfLifeMaxHours: m.halfLifeMaxHours ?? halfLife
   };
+  // v3：补齐每板/瓶剩余明细（保持 sum(boards)=remainingPills）
+  ensureMedBoards(out);
+  return out;
 }
 
+// 记录剂量归一化：自 v4 起，同一条服药记录允许同一药品出现多条 dose（每条指向
+// 一个板/瓶来源及其数量），用于“一次从多个板/瓶各取若干”。本函数按条逐一归一化，
+// 不去重、不合并同药记录，保证旧版单条结构与新版多条结构都能正确读取。
 function normalizeDose(d, medMap) {
   if (!d) return d;
   const med = d.medicationId ? medMap[d.medicationId] : null;
@@ -204,6 +211,25 @@ function splitRecordDoses(r, medMap) {
   return { moodRecord, medicationRecord };
 }
 
+// 摄入组（用药组合预设）归一化：过滤无效条目，amount 回退为 1；保留 boardId 绑定。
+function normalizeMedGroup(g) {
+  if (!g || typeof g !== 'object') return null;
+  const items = Array.isArray(g.items) ? g.items : [];
+  return {
+    ...g,
+    name: typeof g.name === 'string' ? g.name : '',
+    items: items
+      .filter(i => i && i.medicationId)
+      .map(i => ({
+        medicationId: i.medicationId,
+        boardId: i.boardId || null,
+        name: i.name || '',
+        unit: i.unit || '',
+        amount: Number(i.amount) > 0 ? Number(i.amount) : 1
+      }))
+  };
+}
+
 function upgradeData(data) {
   const result = {
     version: CURRENT_DB_VERSION,
@@ -212,7 +238,8 @@ function upgradeData(data) {
     logs: [],
     sleeps: [],
     events: [],
-    medHistory: []
+    medHistory: [],
+    medGroups: []
   };
 
   result.meds = (data.meds || []).map(m => normalizeMed(m));
@@ -253,6 +280,11 @@ function upgradeData(data) {
   result.records.push(...legacyMedications);
 
   result.records = result.records.map(r => {
+    if (r && r.type === 'weight') {
+      const v = Number(r.value);
+      if (!Number.isFinite(v) || v <= 0) return r;
+      return { ...r, value: Math.round(v * 100) / 100 };
+    }
     if (Array.isArray(r.doses)) {
       return { ...r, doses: r.doses.map(d => normalizeDose(d, medMap)) };
     }
@@ -262,6 +294,7 @@ function upgradeData(data) {
   result.logs = Array.isArray(data.logs) ? data.logs : [];
   result.sleeps = Array.isArray(data.sleeps) ? data.sleeps : [];
   result.events = Array.isArray(data.events) ? data.events : [];
+  result.medGroups = Array.isArray(data.medGroups) ? data.medGroups.map(normalizeMedGroup).filter(Boolean) : [];
 
   return result;
 }

@@ -2,7 +2,8 @@ import { store, formatDateTime, formatDuration, nowMinute, getMaxLoadedRecords, 
 import { t, subscribe } from './i18n.js';
 import { showAlert, showConfirm } from './dialog.js';
 import { platform } from './platform.js';
-import { getTheme, subscribe as subscribeTheme } from './theme.js';
+import { getTheme, subscribe as subscribeTheme, formatTimestamp } from './theme.js';
+import { ensureMedBoards, groupBoardsByBox, defaultOpenBoardId, filterArchivedGroups } from './medInventory.js';
 
 const formTabs = document.querySelectorAll('.form-tab');
 
@@ -35,6 +36,11 @@ const medicationDate = document.getElementById('medication-date');
 const medicationDatePeriod = document.getElementById('medication-date-period');
 const medicationPeriodGroup = document.getElementById('medication-period-group');
 const medicationDosesList = document.getElementById('medication-doses-list');
+const medicationGroupSaveBtn = document.getElementById('medication-group-save');
+const medGroupModal = document.getElementById('med-group-modal');
+const medGroupForm = document.getElementById('med-group-form');
+const medGroupNameInput = document.getElementById('med-group-name');
+const medGroupPreview = document.getElementById('med-group-preview');
 const medicationNoteInput = document.getElementById('medication-note');
 const medicationCancelBtn = document.getElementById('medication-cancel');
 
@@ -62,6 +68,13 @@ const eventColorInput = document.getElementById('event-color');
 const eventColorRow = document.getElementById('event-color-row');
 const eventAddReminderBtn = document.getElementById('event-add-reminder-btn');
 const eventCancelBtn = document.getElementById('event-cancel');
+
+const weightForm = document.getElementById('weight-form');
+const weightIdInput = document.getElementById('weight-id');
+const weightTimeInput = document.getElementById('weight-time');
+const weightValueInput = document.getElementById('weight-value');
+const weightNoteInput = document.getElementById('weight-note');
+const weightCancelBtn = document.getElementById('weight-cancel');
 
 const recordsSearchInput = document.getElementById('records-search');
 const recordsPeriodFilter = document.getElementById('records-period-filter');
@@ -222,13 +235,81 @@ function editRecord(record) {
   switchForm('mood');
 }
 
+// 判断某条 dose 是否属于该药：优先按 medicationId，旧数据（名称兜底）也纳入。
+function doseMatchesMed(d, med) {
+  if (!d || !med) return false;
+  if (d.medicationId) return d.medicationId === med.id;
+  return !!(d.name && d.name === med.name);
+}
+
+// 勾选某板/瓶时的默认剂量：优先沿用药品的「每次剂量」，否则为 1。
+function defaultBoardDose(med) {
+  const d = Number(med && med.doseAmount);
+  return Number.isFinite(d) && d > 0 ? d : 1;
+}
+
+// 单个板/瓶行：复选框 + 名称 + 剂量输入 + 该处剩余。勾选后才可设置剂量。
+// labelText 由调用方按「盒」分组生成，保证编号与库存详情里的一致。
+function buildDoseBoardRow(med, board, existingAmount, labelText) {
+  const row = document.createElement('div');
+  row.className = 'dose-board-row';
+  const empty = Number(board.remaining) <= 0;
+  if (empty) row.classList.add('is-empty');
+  const checked = existingAmount != null;
+
+  const wrap = document.createElement('label');
+  wrap.className = 'dose-board-label-wrap';
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.className = 'dose-board-check';
+  check.dataset.boardId = board.id || '';
+  check.checked = checked;
+  const labelEl = document.createElement('span');
+  labelEl.className = 'dose-board-label';
+  labelEl.textContent = labelText;
+  wrap.appendChild(check);
+  wrap.appendChild(labelEl);
+
+  const amount = document.createElement('input');
+  amount.type = 'number';
+  amount.className = 'dose-amount';
+  amount.min = '0.1';
+  amount.step = '0.01';
+  amount.value = String(checked ? existingAmount : defaultBoardDose(med));
+  amount.disabled = !checked;
+
+  const unitEl = document.createElement('span');
+  unitEl.className = 'dose-unit';
+  unitEl.textContent = med.unit;
+
+  const remain = document.createElement('span');
+  remain.className = 'dose-board-remain';
+  remain.textContent = t('records.medicationForm.boardRemaining', { n: Math.max(0, Number(board.remaining) || 0), u: med.unit });
+
+  row.appendChild(wrap);
+  row.appendChild(amount);
+  row.appendChild(unitEl);
+  row.appendChild(remain);
+
+  check.addEventListener('change', () => {
+    amount.disabled = !check.checked;
+    if (check.checked) {
+      if (!(Number(amount.value) > 0)) amount.value = String(defaultBoardDose(med));
+      amount.focus();
+    }
+  });
+  return row;
+}
+
+// 「本次服用」：每种药把它的板/瓶容器直接列出来，勾选哪个容器就从哪个容器服用。
+// 数据结构约定：同一药品在同一条服药记录中允许出现多条 dose（各自指向不同的板/瓶
+// 来源 + 数量），以覆盖“一次从多个板/瓶各取若干”的情况；旧格式单条 dose 仍兼容。
 function renderDoses(selectedDoses = []) {
   medicationDosesList.innerHTML = '';
   if (store.data.meds.length === 0) {
     medicationDosesList.innerHTML = `<div class="doses-empty">${t('records.moodForm.noMeds')}</div>`;
     return;
   }
-  const byId = Object.fromEntries(selectedDoses.map(d => [d.medicationId, d]));
   let meds = store.data.meds;
   if (dosesSelectedTags.length) {
     meds = meds.filter(med => {
@@ -238,26 +319,70 @@ function renderDoses(selectedDoses = []) {
     });
   }
   meds.forEach(med => {
-    const existing = byId[med.id];
-    const row = document.createElement('label');
-    row.className = 'dose-row';
-    row.innerHTML = `
-      <input type="checkbox" class="dose-check" data-id="${med.id}" ${existing ? 'checked' : ''}>
-      <span class="dose-name">${med.name}</span>
-      <input type="number" class="dose-amount" data-id="${med.id}" min="0.1" step="0.01" value="${existing ? existing.amount : 1}" ${existing ? '' : 'disabled'}>
-      <span class="dose-unit">${med.unit}</span>
-    `;
-    medicationDosesList.appendChild(row);
-  });
-
-  medicationDosesList.querySelectorAll('.dose-check').forEach(check => {
-    check.addEventListener('change', () => {
-      const rowEl = check.closest('.dose-row');
-      const amountInput = rowEl.querySelector(`.dose-amount[data-id="${check.dataset.id}"]`);
-      if (amountInput) amountInput.disabled = !check.checked;
+    // 仅对副本补齐板/瓶明细，不修改 store 数据（ensureMedBoards 会就地修正 boards 项）
+    const effMed = ensureMedBoards({
+      ...med,
+      boards: Array.isArray(med.boards) ? med.boards.map(b => ({ ...b })) : undefined
     });
+    const boards = effMed.boards || [];
+    if (!boards.length) return;
+    const medDoses = selectedDoses.filter(d => doseMatchesMed(d, med));
+    // 汇总旧记录：按来源板/瓶统计本次剂量；旧格式（无 boardId）归入默认在服板
+    const amountByBoard = new Map();
+    let unattributed = 0;
+    medDoses.forEach(d => {
+      const amt = Math.max(0, Number(d.amount) || 0);
+      if (amt <= 0) return;
+      if (d.boardId && boards.some(b => b.id === d.boardId)) {
+        amountByBoard.set(d.boardId, (amountByBoard.get(d.boardId) || 0) + amt);
+      } else {
+        unattributed += amt;
+      }
+    });
+    if (unattributed > 0) {
+      const fallbackId = defaultOpenBoardId(effMed) || (boards[0] && boards[0].id);
+      if (fallbackId) amountByBoard.set(fallbackId, (amountByBoard.get(fallbackId) || 0) + unattributed);
+    }
+
+    const block = document.createElement('div');
+    block.className = 'dose-row dose-med';
+    block.dataset.medId = med.id;
+
+    const head = document.createElement('div');
+    head.className = 'dose-med-head';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'dose-med-name';
+    nameEl.textContent = med.name;
+    head.appendChild(nameEl);
+    block.appendChild(head);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'dose-board-list';
+    const boardUnit = med.unit === '片' ? t('unit.board') : t('unit.bottle');
+    // 归档：默认不列出已空的板/瓶（避免记录服药时误选空容器）
+    const groups = filterArchivedGroups(groupBoardsByBox(effMed), false).groups;
+    const looseSingle = boards.length === 1 && boards[0].capacity == null;
+    groups.forEach(g => {
+      if (!g.boards.length) return;
+      if (g.boxed) {
+        const gTitle = document.createElement('div');
+        gTitle.className = 'dose-board-group-title';
+        gTitle.textContent = t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 });
+        listEl.appendChild(gTitle);
+      }
+      g.boards.forEach(b => {
+        // 与药品库「板/瓶剩余详情」一致：按盒分组时每盒内从 1 重新编号
+        const labelText = g.boxed
+          ? `${boardUnit} ${g.boards.indexOf(b) + 1}`
+          : (looseSingle ? t('meds.boardDetail.loose') : `${boardUnit} ${b.index + 1}`);
+        listEl.appendChild(buildDoseBoardRow(effMed, b, amountByBoard.has(b.id) ? amountByBoard.get(b.id) : null, labelText));
+      });
+    });
+    block.appendChild(listEl);
+    medicationDosesList.appendChild(block);
   });
   renderDosesTagFilter();
+  renderMedGroups();
 }
 
 function getAllMedTags() {
@@ -306,28 +431,209 @@ function renderDosesTagFilter() {
   }
 }
 
+// 「摄入组」：把一组固定搭配的药品（含各自数量与板/瓶来源）保存为预设，一键完成整组记录。
+// 组内条目含 boardId 绑定具体板/瓶，便于精细管理（如同一药品分别放在家中/公司）。
+let pendingGroupItems = [];
+
+// 组内条目的板/瓶标签（与记录页渲染保持一致）；单容器/散装或找不到时返回空。
+function groupItemBoardLabel(item) {
+  if (!item || !item.boardId) return '';
+  const med = store.data.meds.find(m => m.id === item.medicationId);
+  const boards = med && Array.isArray(med.boards) ? med.boards : null;
+  if (!boards || boards.length <= 1) return '';
+  const effMed = { ...med, boards: boards.map(b => ({ ...b })) };
+  const boardUnit = med.unit === '片' ? t('unit.board') : t('unit.bottle');
+  const groups = groupBoardsByBox(effMed);
+  for (const g of groups) {
+    const idx = g.boards.findIndex(b => b.id === item.boardId);
+    if (idx < 0) continue;
+    const within = `${boardUnit} ${idx + 1}`;
+    return g.boxed ? `${t('meds.boardDetail.boxLabel', { n: g.boxIndex + 1 })} ${within}` : within;
+  }
+  return '';
+}
+
+// 组内容摘要（含板/瓶来源）
+function medGroupSummary(group) {
+  return (group.items || [])
+    .map(i => {
+      const src = groupItemBoardLabel(i);
+      return `${i.name || i.medicationId} ${i.amount}${i.unit || ''}${src ? `（${src}）` : ''}`;
+    })
+    .join('、');
+}
+
+// 返回组内已失效的条目描述（药品被删除 / 绑定板、瓶已不存在）；全部有效时返回空数组。
+function medGroupInvalidItems(group) {
+  const invalid = [];
+  (group.items || []).forEach(item => {
+    const med = store.data.meds.find(m => m.id === item.medicationId);
+    if (!med) {
+      invalid.push(`${item.name || item.medicationId}（${t('records.medicationForm.groupMissingMed')}）`);
+      return;
+    }
+    const boards = Array.isArray(med.boards) ? med.boards : [];
+    if (!item.boardId || !boards.some(b => b.id === item.boardId)) {
+      invalid.push(`${item.name || med.name}（${t('records.medicationForm.groupMissingBoard')}）`);
+    }
+  });
+  return invalid;
+}
+
+// 应用摄入组：先校验组内所有药品及其绑定的板/瓶是否存在，
+// 若任一已失效（药品被删/板被重建），不自动回退，而是通知用户手动重建该组，避免误扣到错误容器。
+// 校验通过后清空当前勾选，再按绑定关系勾选对应板/瓶并填入数量。
+// 若当前标签筛选隐藏了部分药品，先重置筛选以保证整组可用。
+function applyMedGroup(group) {
+  const items = group.items || [];
+  if (!items.length) return;
+  const invalid = medGroupInvalidItems(group);
+  if (invalid.length) {
+    showAlert(t('records.medicationForm.groupInvalid', { items: invalid.join('、') }));
+    return;
+  }
+  const allRendered = items.every(i => medicationDosesList.querySelector(`.dose-med[data-med-id="${i.medicationId}"]`));
+  if (!allRendered && dosesSelectedTags.length) {
+    dosesSelectedTags = [];
+    renderDoses();
+  }
+  medicationDosesList.querySelectorAll('.dose-board-check').forEach(check => {
+    check.checked = false;
+    const amount = check.closest('.dose-board-row')?.querySelector('.dose-amount');
+    if (amount) amount.disabled = true;
+  });
+  items.forEach(item => {
+    const block = medicationDosesList.querySelector(`.dose-med[data-med-id="${item.medicationId}"]`);
+    if (!block) return;
+    const row = item.boardId
+      ? Array.from(block.querySelectorAll('.dose-board-row'))
+          .find(r => r.querySelector('.dose-board-check')?.dataset.boardId === item.boardId)
+      : null;
+    if (!row) return;
+    const check = row.querySelector('.dose-board-check');
+    const amount = row.querySelector('.dose-amount');
+    if (!check || !amount) return;
+    check.checked = true;
+    amount.disabled = false;
+    amount.value = String(item.amount);
+  });
+}
+
+async function confirmDeleteMedGroup(group) {
+  if (!(await showConfirm(t('records.medicationForm.groupDeleteConfirm', { name: group.name })))) return;
+  store.deleteMedGroup(group.id);
+}
+
+// 渲染摄入组按钮：点击应用整组，右侧按钮删除。无预设时显示提示。
+function renderMedGroups() {
+  const container = document.getElementById('medication-groups');
+  if (!container) return;
+  container.innerHTML = '';
+  const groups = store.data.medGroups || [];
+  if (!groups.length) {
+    const hint = document.createElement('span');
+    hint.className = 'med-db-tag-hint';
+    hint.textContent = t('records.medicationForm.groupEmptyHint');
+    container.appendChild(hint);
+    return;
+  }
+  groups.forEach(group => {
+    const invalid = medGroupInvalidItems(group);
+    const chip = document.createElement('div');
+    chip.className = 'doses-group';
+    if (invalid.length) chip.classList.add('doses-group-invalid');
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'doses-group-apply';
+    applyBtn.textContent = group.name;
+    applyBtn.title = invalid.length
+      ? t('records.medicationForm.groupInvalid', { items: invalid.join('、') })
+      : medGroupSummary(group);
+    applyBtn.addEventListener('click', () => applyMedGroup(group));
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'doses-group-del';
+    delBtn.textContent = '×';
+    delBtn.setAttribute('aria-label', t('common.delete'));
+    delBtn.addEventListener('click', () => confirmDeleteMedGroup(group));
+    chip.appendChild(applyBtn);
+    chip.appendChild(delBtn);
+    container.appendChild(chip);
+  });
+}
+
+// 打开「保存摄入组」弹窗：以当前勾选为内容（每药每板/瓶一条），确认后请用户命名。
+function openSaveGroupModal() {
+  const doses = collectDoses();
+  if (!doses.length) {
+    showAlert(t('records.medicationForm.groupEmpty'));
+    return;
+  }
+  const items = doses
+    .filter(d => d.medicationId)
+    .map(d => ({
+      medicationId: d.medicationId,
+      boardId: d.boardId || null,
+      name: d.name,
+      unit: d.unit,
+      amount: Math.round((Number(d.amount) || 0) * 100) / 100
+    }));
+  if (!items.length) {
+    showAlert(t('records.medicationForm.groupEmpty'));
+    return;
+  }
+  pendingGroupItems = items;
+  medGroupPreview.innerHTML = '';
+  items.forEach(item => {
+    const src = groupItemBoardLabel(item);
+    const chip = document.createElement('span');
+    chip.className = 'doses-group-chip';
+    chip.textContent = `${item.name} ${item.amount}${item.unit}${src ? `（${src}）` : ''}`;
+    medGroupPreview.appendChild(chip);
+  });
+  medGroupNameInput.value = '';
+  medGroupModal.hidden = false;
+  medGroupNameInput.focus();
+}
+
+function closeSaveGroupModal() {
+  medGroupModal.hidden = true;
+}
+
+function handleSaveGroupSubmit(e) {
+  e.preventDefault();
+  const name = medGroupNameInput.value.trim();
+  if (!name || !pendingGroupItems.length) return;
+  store.addMedGroup({ name, items: pendingGroupItems });
+  pendingGroupItems = [];
+  closeSaveGroupModal();
+}
+
 function collectDoses() {
-  const rows = medicationDosesList.querySelectorAll('.dose-row');
   const doses = [];
-  rows.forEach(row => {
-    const check = row.querySelector('.dose-check');
-    const amountInput = row.querySelector('.dose-amount');
-    if (!check || !check.checked) return;
-    const med = store.data.meds.find(m => m.id === check.dataset.id);
+  medicationDosesList.querySelectorAll('.dose-med').forEach(block => {
+    const med = store.data.meds.find(m => m.id === block.dataset.medId);
     if (!med) return;
-    doses.push({
-      medicationId: med.id,
-      name: med.name,
-      amount: Math.max(0.1, Number(amountInput.value) || 1),
-      unit: med.unit,
-      dosePerTablet: med.dosePerTablet ?? 1,
-      doseMassUnit: med.doseMassUnit ?? 'mg',
-      onsetMinHours: med.onsetMinHours ?? med.onsetHours ?? 1,
-      onsetMaxHours: med.onsetMaxHours ?? med.onsetHours ?? 1,
-      peakMinHours: med.peakMinHours ?? med.peakHours ?? 2,
-      peakMaxHours: med.peakMaxHours ?? med.peakHours ?? 2,
-      halfLifeMinHours: med.halfLifeMinHours ?? med.halfLifeHours ?? 12,
-      halfLifeMaxHours: med.halfLifeMaxHours ?? med.halfLifeHours ?? 12
+    block.querySelectorAll('.dose-board-row').forEach(row => {
+      const check = row.querySelector('.dose-board-check');
+      if (!check || !check.checked) return;
+      const amountInput = row.querySelector('.dose-amount');
+      const amount = Math.max(0.1, Number(amountInput && amountInput.value) || 1);
+      doses.push({
+        medicationId: med.id,
+        name: med.name,
+        amount,
+        unit: med.unit,
+        boardId: check.dataset.boardId || null,
+        dosePerTablet: med.dosePerTablet ?? 1,
+        doseMassUnit: med.doseMassUnit ?? 'mg',
+        onsetMinHours: med.onsetMinHours ?? med.onsetHours ?? 1,
+        onsetMaxHours: med.onsetMaxHours ?? med.onsetHours ?? 1,
+        peakMinHours: med.peakMinHours ?? med.peakHours ?? 2,
+        peakMaxHours: med.peakMaxHours ?? med.peakHours ?? 2,
+        halfLifeMinHours: med.halfLifeMinHours ?? med.halfLifeHours ?? 12,
+        halfLifeMaxHours: med.halfLifeMaxHours ?? med.halfLifeHours ?? 12
+      });
     });
   });
   return doses;
@@ -429,17 +735,38 @@ function getCustomRange() {
   return start !== null && end !== null ? { start, end } : null;
 }
 
+// 从 dose.boardId 解析板/瓶标签（如「板1」「瓶2」），未设置/找不到时返回空
+function boardLabelOf(d) {
+  if (!d || !d.boardId) return '';
+  const med = store.data.meds.find(m => m.id === d.medicationId);
+  const boards = med && Array.isArray(med.boards) ? med.boards : null;
+  // 仅单个容器/散装时不展示来源角标（与旧版视觉保持一致），多容器才标注板/瓶号
+  if (!boards || boards.length <= 1) return '';
+  const idx = boards.findIndex(b => b.id === d.boardId);
+  if (idx < 0) return '';
+  const boardUnit = med.unit === '片' ? t('unit.board') : t('unit.bottle');
+  return `${boardUnit} ${idx + 1}`;
+}
+
+// 剂量显示文案（可附带来源板）
+function formatDose(d) {
+  const src = boardLabelOf(d);
+  return `${d.name} ${d.amount}${d.unit}${src ? `（${src}）` : ''}`;
+}
+
 function itemText(item) {
   const d = item.data;
   const parts = [];
   if (item.kind === 'mood') {
     parts.push(String(d.value), d.note || '');
   } else if (item.kind === 'medication') {
-    parts.push(...(d.doses || []).map(x => `${x.name} ${x.amount}${x.unit}`), d.note || '');
+    parts.push(...(d.doses || []).map(x => formatDose(x)), d.note || '');
   } else if (item.kind === 'sleep') {
     parts.push(d.note || '', String(d.quality || ''));
   } else if (item.kind === 'event') {
     parts.push(d.title || '', d.note || '');
+  } else if (item.kind === 'weight') {
+    parts.push(String(d.value), d.note || '');
   }
   return parts.join(' ').toLowerCase();
 }
@@ -455,10 +782,12 @@ function renderRecords() {
   const periodDays = periodValue === 'all' || periodValue === 'custom' ? null : Number(periodValue);
   const periodCutoff = periodDays ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : null;
 
-  const isMoodRecord = r => r.type !== 'medication';
+  const isMoodRecord = r => r.type !== 'medication' && r.type !== 'weight';
   const isMedicationRecord = r => r.type === 'medication';
+  const isWeightRecord = r => r.type === 'weight';
   let moodItems = store.data.records.filter(isMoodRecord).map(r => ({ kind: 'mood', data: r, time: r.timestamp }));
   let medicationItems = store.data.records.filter(isMedicationRecord).map(r => ({ kind: 'medication', data: r, time: r.timestamp }));
+  let weightItems = store.data.records.filter(isWeightRecord).map(r => ({ kind: 'weight', data: r, time: r.timestamp }));
   let sleepItems = store.data.sleeps.map(s => ({ kind: 'sleep', data: s, time: s.startTime }));
   let eventItems = store.data.events.map(e => ({ kind: 'event', data: e, time: e.timestamp }));
 
@@ -466,6 +795,7 @@ function renderRecords() {
   if (typeValue !== 'all') {
     moodItems = typeValue === 'mood' ? moodItems : [];
     medicationItems = typeValue === 'medication' ? medicationItems : [];
+    weightItems = typeValue === 'weight' ? weightItems : [];
     sleepItems = typeValue === 'sleep' ? sleepItems : [];
     eventItems = typeValue === 'event' ? eventItems : [];
   }
@@ -473,16 +803,18 @@ function renderRecords() {
   if (customRange) {
     moodItems = moodItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
     medicationItems = medicationItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
+    weightItems = weightItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
     sleepItems = sleepItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
     eventItems = eventItems.filter(i => i.time >= customRange.start && i.time <= customRange.end);
   } else if (periodCutoff) {
     moodItems = moodItems.filter(i => i.time >= periodCutoff);
     medicationItems = medicationItems.filter(i => i.time >= periodCutoff);
+    weightItems = weightItems.filter(i => i.time >= periodCutoff);
     sleepItems = sleepItems.filter(i => i.time >= periodCutoff);
     eventItems = eventItems.filter(i => i.time >= periodCutoff);
   }
 
-  let all = [...moodItems, ...medicationItems, ...sleepItems, ...eventItems].sort((a, b) => b.time - a.time);
+  let all = [...moodItems, ...medicationItems, ...weightItems, ...sleepItems, ...eventItems].sort((a, b) => b.time - a.time);
 
   // 采样率：当前筛选范围内情绪记录的平均每日数据点数（Dp/d）
   updateSamplingRate(document.getElementById('history-sampling-rate'), moodItems.map(i => i.data));
@@ -533,11 +865,24 @@ function renderRecords() {
       `;
     } else if (item.kind === 'medication') {
       const r = item.data;
-      const medText = (r.doses || []).map(d => `${d.name} ${d.amount}${d.unit}`).join('、');
+      const medText = (r.doses || []).map(d => formatDose(d)).join('、');
       el.innerHTML = `
         <header>
           <span class="event-badge">${t('records.history.medication')}</span>
           <time>${formatDateTime(r.timestamp)} · ${medText}</time>
+        </header>
+        ${r.note ? `<p class="note">${r.note}</p>` : ''}
+        <footer>
+          <button class="btn btn-icon" data-action="edit" data-id="${r.id}">${t('common.edit')}</button>
+          <button class="btn btn-danger" data-action="delete" data-id="${r.id}">${t('common.delete')}</button>
+        </footer>
+      `;
+    } else if (item.kind === 'weight') {
+      const r = item.data;
+      el.innerHTML = `
+        <header>
+          <span class="value-badge neutral">${Number(r.value)} kg</span>
+          <time>${formatDateTime(r.timestamp)}</time>
         </header>
         ${r.note ? `<p class="note">${r.note}</p>` : ''}
         <footer>
@@ -598,6 +943,58 @@ function hasDuplicateRecord(timestamp, excludeId, isMedication) {
   );
 }
 
+function hasDuplicateWeight(timestamp, excludeId) {
+  return store.data.records.some(r =>
+    r.id !== excludeId &&
+    r.type === 'weight' &&
+    Math.abs(r.timestamp - timestamp) < 60000
+  );
+}
+
+function resetWeightForm() {
+  if (!weightForm) return;
+  weightForm.reset();
+  weightIdInput.value = '';
+  weightTimeInput.value = toDatetimeLocal(nowMinute());
+  weightNoteInput.value = '';
+}
+
+function editWeightRecord(record) {
+  weightIdInput.value = record.id;
+  weightTimeInput.value = toDatetimeLocal(record.timestamp);
+  weightValueInput.value = record.value;
+  weightNoteInput.value = record.note || '';
+  switchForm('weight');
+}
+
+async function handleWeightSubmit(e) {
+  e.preventDefault();
+  const value = Number(weightValueInput.value);
+  if (!Number.isFinite(value) || value < 20 || value > 300) {
+    await showAlert(t('records.validation.weightRange'));
+    return;
+  }
+  const timestamp = new Date(weightTimeInput.value).getTime();
+  if (!Number.isFinite(timestamp)) return;
+  if (hasDuplicateWeight(timestamp, weightIdInput.value)) {
+    await showAlert(t('records.validation.duplicateWeight'));
+    return;
+  }
+  const payload = {
+    timestamp,
+    value,
+    note: weightNoteInput.value.trim(),
+    type: 'weight'
+  };
+  if (weightIdInput.value) {
+    store.updateRecord(weightIdInput.value, payload);
+  } else {
+    store.addRecord(payload);
+    await notifyAdded('records.toast.addedWeight');
+  }
+  resetWeightForm();
+}
+
 async function notifyAdded(key) {
   if (getTheme().recordAddToast === false) return;
   await showAlert(t(key));
@@ -629,7 +1026,8 @@ async function handleSubmit(e) {
 function adjustStockForDoses(doses, noteKey, multiplier = -1) {
   doses.forEach(d => {
     if (!d.medicationId) return;
-    store.changeMedStock(d.medicationId, multiplier * d.amount, t(noteKey));
+    // multiplier=-1：服药扣减；=1：删除退还。preferredBoardId 决定从哪个板/瓶扣/退
+    store.changeMedStock(d.medicationId, multiplier * d.amount, t(noteKey), null, d.boardId || null);
   });
 }
 
@@ -642,14 +1040,29 @@ function sumDosesByMed(doses) {
   return map;
 }
 
+// 记录板/瓶来源（取该药首个有效 dose 的 boardId）
+function boardOfDoses(doses) {
+  const map = {};
+  doses.forEach(d => {
+    if (!d.medicationId) return;
+    if (!map[d.medicationId] && d.boardId) map[d.medicationId] = d.boardId;
+  });
+  return map;
+}
+
+// 编辑服药记录时校正库存：按药品净差调整。减少时优先扣到新剂量指定的来源板，
+// 增加（退回）时回补到旧剂量指定的来源板。
 function adjustStockForEdit(oldRecord, newRecord) {
   const oldByMed = sumDosesByMed(oldRecord.doses || []);
   const newByMed = sumDosesByMed(newRecord.doses || []);
+  const oldBoard = boardOfDoses(oldRecord.doses || []);
+  const newBoard = boardOfDoses(newRecord.doses || []);
   const allIds = new Set([...Object.keys(oldByMed), ...Object.keys(newByMed)]);
   allIds.forEach(medId => {
     const diff = (newByMed[medId] || 0) - (oldByMed[medId] || 0);
     if (diff !== 0) {
-      store.changeMedStock(medId, -diff, t('records.moodForm.doseAdjustLogNote'));
+      const boardId = diff < 0 ? (newBoard[medId] || null) : (oldBoard[medId] || null);
+      store.changeMedStock(medId, -diff, t('records.moodForm.doseAdjustLogNote'), null, boardId);
     }
   });
 }
@@ -787,20 +1200,18 @@ function switchForm(name) {
   });
   moodForm.hidden = name !== 'mood';
   medicationForm.hidden = name !== 'medication';
+  weightForm.hidden = name !== 'weight';
   sleepForm.hidden = name !== 'sleep';
   eventForm.hidden = name !== 'event';
 }
 
-const MEMO_KEY = 'jimbdhub_memo';
-
 function loadMemo() {
-  try {
-    return localStorage.getItem(MEMO_KEY) || '';
-  } catch { return ''; }
+  // 备忘录归入数据层统一管理：未加密时读取明文，加密时读取内存中的解密缓存
+  return store.getMemo();
 }
 
 function saveMemo(text) {
-  try { localStorage.setItem(MEMO_KEY, text); } catch {}
+  store.setMemo(text);
 }
 
 function initMemo() {
@@ -812,6 +1223,20 @@ function initMemo() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => saveMemo(textarea.value), 300);
   });
+  // “一键添加时间”：在光标处插入当前时间（格式来自设置页“格式”）
+  const insertBtn = document.getElementById('memo-insert-time');
+  if (insertBtn) {
+    insertBtn.addEventListener('click', () => {
+      const stamp = formatTimestamp(new Date(), getTheme().timeFormat);
+      const start = textarea.selectionStart ?? textarea.value.length;
+      const end = textarea.selectionEnd ?? start;
+      textarea.value = textarea.value.slice(0, start) + stamp + textarea.value.slice(end);
+      textarea.focus();
+      textarea.setSelectionRange(start + stamp.length, start + stamp.length);
+      // 触发 input 以复用上方防抖保存逻辑
+      textarea.dispatchEvent(new Event('input'));
+    });
+  }
 }
 
 function refreshCurrentTimes() {
@@ -820,6 +1245,9 @@ function refreshCurrentTimes() {
   }
   if (!medicationIdInput.value && medicationForm && !medicationForm.hidden) {
     setMedicationFormTimestamp(nowMinute());
+  }
+  if (weightForm && !weightIdInput.value && !weightForm.hidden) {
+    weightTimeInput.value = toDatetimeLocal(nowMinute());
   }
   if (!eventIdInput.value && !eventForm.hidden) {
     eventTimeInput.value = toDatetimeLocal(nowMinute());
@@ -834,6 +1262,7 @@ function initRecords() {
   initMemo();
   setMoodFormTimestamp(nowMinute());
   resetMedicationForm();
+  resetWeightForm();
   applySimpleModeUI();
   updateRangeOutputs();
 
@@ -863,6 +1292,10 @@ function initRecords() {
 
   medicationCancelBtn?.addEventListener('click', resetMedicationForm);
   medicationForm?.addEventListener('submit', handleMedicationSubmit);
+  medicationGroupSaveBtn?.addEventListener('click', openSaveGroupModal);
+  document.getElementById('med-group-cancel')?.addEventListener('click', closeSaveGroupModal);
+  medGroupModal?.querySelector('.modal-backdrop')?.addEventListener('click', closeSaveGroupModal);
+  medGroupForm?.addEventListener('submit', handleSaveGroupSubmit);
 
   formTabs.forEach(tab => {
     tab.addEventListener('click', () => switchForm(tab.dataset.form));
@@ -875,6 +1308,9 @@ function initRecords() {
     const btn = e.target.closest('.remove-interruption');
     if (btn) btn.closest('.interruption-row').remove();
   });
+
+  weightCancelBtn?.addEventListener('click', resetWeightForm);
+  weightForm?.addEventListener('submit', handleWeightSubmit);
 
   eventCancelBtn.addEventListener('click', resetEventForm);
   eventForm.addEventListener('submit', handleEventSubmit);
@@ -942,6 +1378,16 @@ function initRecords() {
           store.deleteRecord(id);
         }
       }
+    } else if (kind === 'weight') {
+      const record = store.data.records.find(r => r.id === id);
+      if (!record) return;
+      if (action === 'edit') {
+        editWeightRecord(record);
+      } else if (action === 'delete') {
+        if (await showConfirm(t('records.confirm.deleteWeight'))) {
+          store.deleteRecord(id);
+        }
+      }
     } else if (kind === 'sleep') {
       const sleep = store.data.sleeps.find(s => s.id === id);
       if (!sleep) return;
@@ -965,8 +1411,14 @@ function initRecords() {
     }
   });
 
-  store.subscribe(() => renderRecords());
-  subscribe(() => renderRecords());
+  store.subscribe(() => {
+    renderRecords();
+    renderMedGroups();
+  });
+  subscribe(() => {
+    renderRecords();
+    renderMedGroups();
+  });
   subscribeTheme(() => {
     applySimpleModeUI();
     renderRecords();

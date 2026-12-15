@@ -13,12 +13,27 @@
       <p data-i18n="app.upgrade.blocking">检测到旧版数据格式，请先备份后再继续使用。</p>
       <button type="button" id="upgrade-backup-btn" class="btn btn-primary" data-i18n="app.upgrade.backupNow">立即备份</button>
     </div>
+    <div id="unlock-screen" class="unlock-screen" hidden>
+      <div class="unlock-card">
+        <img class="unlock-icon" src="JimBDHubIcon256.png" alt="JimBDHub">
+        <h1 class="unlock-title">JimBDHub</h1>
+        <p class="unlock-subtitle" data-i18n="unlock.subtitle">数据已加密，请输入主密码解锁</p>
+        <form id="unlock-form" class="unlock-form">
+          <label for="unlock-password"></label><input type="password" id="unlock-password" class="unlock-input" autocomplete="current-password" data-i18n-aria="unlock.passwordPlaceholder" placeholder="主密码">
+          <button type="submit" class="btn btn-primary btn-block" data-i18n="unlock.unlockButton">解锁</button>
+          <button type="button" id="unlock-biometric-btn" class="btn btn-ghost btn-block" hidden>
+            <span data-i18n="unlock.biometricButton">使用指纹 / 面容解锁</span>
+          </button>
+        </form>
+        <p id="unlock-error" class="unlock-error" role="alert"></p>
+      </div>
+    </div>
     <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <img class="brand-icon" src="JimBDHubIcon256.png" alt="JimBDHub">
         <h1 class="brand-title">JimBDHub</h1>
-        <button class="sidebar-close-btn" id="sidebar-close-btn" aria-label="收起侧边栏" data-i18n-aria="aria.sidebarCollapse">✕</button>
+        <button type="button" class="sidebar-close-btn" id="sidebar-close-btn" aria-label="收起侧边栏" data-i18n-aria="aria.sidebarCollapse">✕</button>
       </div>
       <nav class="nav" aria-label="主导航" data-i18n-aria="aria.mainNav">
         <!--suppress HtmlUnknownAnchorTarget -->
@@ -52,36 +67,44 @@
 
     <main class="main">
       <header class="topbar">
-        <button class="menu-toggle" id="menu-toggle" aria-label="打开菜单" data-i18n-aria="aria.menuToggle">
+        <button type="button" class="menu-toggle" id="menu-toggle" aria-label="打开菜单" data-i18n-aria="aria.menuToggle">
           <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
         <h2 class="page-title" id="page-title" data-i18n="page.overview">概览</h2>
       </header>
 
-      <section class="view view-active" id="overview-view" aria-labelledby="page-title">
+      <section class="view view-active" id="overview-view" aria-label="概览" data-i18n-aria="page.overview">
         <div class="card chart-card overview-chart-card">
           <div class="chart-toolbar">
             <div class="page-controls hidden" id="page-controls">
-              <button class="page-btn" id="chart-prev-page" aria-label="上一页" data-i18n-aria="chart.prevPage">‹</button>
+              <button type="button" class="page-btn" id="chart-prev-page" aria-label="上一页" data-i18n-aria="chart.prevPage">‹</button>
               <span class="page-info" id="page-info">1 / 1</span>
-              <button class="page-btn" id="chart-next-page" aria-label="下一页" data-i18n-aria="chart.nextPage">›</button>
+              <button type="button" class="page-btn" id="chart-next-page" aria-label="下一页" data-i18n-aria="chart.nextPage">›</button>
             </div>
             <div class="zoom-controls">
-              <button class="zoom-btn" id="zoom-out" aria-label="Zoom out">−</button>
+              <button type="button" class="zoom-btn" id="zoom-out" aria-label="Zoom out">−</button>
               <span class="zoom-scale" id="zoom-scale">
                 <span class="zoom-ruler"></span>
                 <span class="zoom-info" id="zoom-info">12px/hr</span>
               </span>
-              <button class="zoom-btn" id="zoom-in" aria-label="Zoom in">+</button>
-              <button class="zoom-btn reset" id="zoom-reset" data-i18n="chart.zoomReset">重置</button>
+              <button type="button" class="zoom-btn" id="zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" class="zoom-btn reset" id="zoom-reset" data-i18n="chart.zoomReset">重置</button>
             </div>
             <span class="sampling-rate" id="chart-sampling-rate" hidden></span>
           </div>
 
-          <div class="charts-grid">
+          <div class="charts-grid" id="charts-grid">
             <div class="card chart-panel" id="mood-chart-panel">
               <div class="card-header">
-                <h3 data-i18n="chart.moodTitle">情绪</h3>
+                <div class="chart-title-row">
+                  <h3 data-i18n="chart.moodTitle">情绪</h3>
+                  <div class="chart-title-toggles">
+                    <label class="chart-checkbox">
+                      <input type="checkbox" id="auto-mood-range" checked>
+                      <span data-i18n="chart.autoMoodRange">范围自适应</span>
+                    </label>
+                  </div>
+                </div>
                 <div class="chart-legend" id="mood-legend"></div>
               </div>
               <div class="chart-wrap" id="mood-chart-wrap">
@@ -90,9 +113,42 @@
               </div>
             </div>
 
+            <div class="card chart-panel" id="weight-chart-panel">
+              <div class="card-header">
+                <h3 data-i18n="chart.weightTitle">体重</h3>
+                <div class="chart-legend" id="weight-legend"></div>
+              </div>
+              <div class="chart-wrap" id="weight-chart-wrap">
+                <svg id="weight-chart"></svg>
+                <div class="chart-tooltip" id="weight-chart-tooltip" aria-hidden="true"></div>
+              </div>
+            </div>
+
             <div class="card chart-panel" id="effect-chart-panel">
               <div class="card-header">
-                <h3 data-i18n="chart.effectTitle">药效</h3>
+                <div class="effect-title-row chart-title-row">
+                  <h3 data-i18n="chart.effectTitle">药效</h3>
+                  <div class="effect-pager hidden" id="effect-pager">
+                    <button type="button" class="effect-med-picker" id="effect-med-picker" aria-haspopup="dialog" aria-expanded="false">
+                      <span class="effect-med-name" id="effect-page-med"></span>
+                      <span class="effect-med-picker-caret" aria-hidden="true">▾</span>
+                    </button>
+                  </div>
+                  <div class="chart-title-toggles">
+                    <label class="chart-checkbox">
+                      <input type="checkbox" id="show-forward">
+                      <span data-i18n="chart.showForward">预测药效</span>
+                    </label>
+                    <label class="chart-checkbox">
+                      <input type="checkbox" id="show-dose-diff">
+                      <span data-i18n="chart.showDoseDiff">服药误差</span>
+                    </label>
+                    <label class="chart-checkbox">
+                      <input type="checkbox" id="effect-aggregate-view">
+                      <span data-i18n="chart.effectAggregateView">聚合视图</span>
+                    </label>
+                  </div>
+                </div>
                 <div class="chart-legend" id="effect-legend"></div>
               </div>
               <div class="chart-wrap" id="effect-chart-wrap">
@@ -100,24 +156,26 @@
                 <div class="chart-tooltip" id="effect-chart-tooltip" aria-hidden="true"></div>
               </div>
             </div>
+          </div>
 
-            <div class="card chart-panel" id="sleep-chart-panel">
+          <div class="chart-strips" id="chart-strips">
+            <div class="card chart-panel chart-strip-panel" id="sleep-chart-panel">
               <div class="card-header">
                 <h3 data-i18n="chart.sleepTitle">睡眠</h3>
                 <div class="chart-legend" id="sleep-legend"></div>
               </div>
-              <div class="chart-wrap" id="sleep-chart-wrap">
+              <div class="chart-wrap chart-strip-wrap" id="sleep-chart-wrap">
                 <svg id="sleep-chart"></svg>
                 <div class="chart-tooltip" id="sleep-chart-tooltip" aria-hidden="true"></div>
               </div>
             </div>
 
-            <div class="card chart-panel" id="events-chart-panel">
+            <div class="card chart-panel chart-strip-panel" id="events-chart-panel">
               <div class="card-header">
                 <h3 data-i18n="chart.eventsTitle">事件</h3>
                 <div class="chart-legend" id="events-legend"></div>
               </div>
-              <div class="chart-wrap" id="events-chart-wrap">
+              <div class="chart-wrap chart-strip-wrap" id="events-chart-wrap">
                 <svg id="events-chart"></svg>
                 <div class="chart-tooltip" id="events-chart-tooltip" aria-hidden="true"></div>
               </div>
@@ -129,6 +187,10 @@
             <label class="chart-checkbox">
               <input type="checkbox" id="show-mood" checked>
               <span data-i18n="chart.showMood">情绪</span>
+            </label>
+            <label class="chart-checkbox">
+              <input type="checkbox" id="show-weight" checked>
+              <span data-i18n="chart.showWeight">体重</span>
             </label>
             <label class="chart-checkbox">
               <input type="checkbox" id="show-effect" checked>
@@ -143,10 +205,6 @@
               <span data-i18n="chart.showEvents">事件</span>
             </label>
             <label class="chart-checkbox">
-              <input type="checkbox" id="show-forward">
-              <span data-i18n="chart.showForward">预测药效</span>
-            </label>
-            <label class="chart-checkbox">
               <input type="checkbox" id="sync-scroll">
               <span data-i18n="chart.syncScroll">同步滚动</span>
             </label>
@@ -158,26 +216,33 @@
         </div>
       </section>
 
-      <section class="view" id="meds-view" aria-labelledby="page-title">
+      <section class="view" id="meds-view" aria-label="药品库" data-i18n-aria="page.meds">
         <div class="meds-layout">
           <div class="card meds-table-card">
             <div class="card-header">
               <h3 data-i18n="meds.header.title">药品库存</h3>
-              <button class="btn btn-primary btn-sm" id="add-med-btn" data-i18n="meds.header.add">新增药品</button>
+              <button type="button" class="btn btn-primary btn-sm" id="add-med-btn" data-i18n="meds.header.add">新增药品</button>
             </div>
             <div class="meds-filter-bar">
               <div class="meds-filter-tags" id="meds-filter-tags"></div>
+            </div>
+            <div class="meds-archive-bar">
+              <label class="checkbox-field">
+                <input type="checkbox" id="meds-show-empty">
+                <span data-i18n="meds.archive.showEmpty">显示已空</span>
+              </label>
+              <span class="meds-archived-hint" id="meds-archived-hint" hidden></span>
             </div>
             <div class="table-wrap">
               <table class="data-table" id="meds-table">
                 <thead>
                   <tr>
-                    <th data-i18n="meds.table.name">名称</th>
-                    <th data-i18n="meds.table.category">分类</th>
-                    <th data-i18n="meds.table.remaining">剩余</th>
-                    <th data-i18n="meds.table.details">详细数量</th>
-                    <th data-i18n="meds.table.note">备注</th>
-                    <th data-i18n="meds.table.action">操作</th>
+                    <th scope="col" data-i18n="meds.table.name">名称</th>
+                    <th scope="col" data-i18n="meds.table.category">分类</th>
+                    <th scope="col" data-i18n="meds.table.remaining">剩余</th>
+                    <th scope="col" data-i18n="meds.table.details">详细数量</th>
+                    <th scope="col" data-i18n="meds.table.note">备注</th>
+                    <th scope="col" data-i18n="meds.table.action">操作</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -195,7 +260,8 @@
                   <option value="90" data-i18n="records.history.period.quarter">最近 90 天</option>
                   <option value="custom" data-i18n="records.history.period.custom">自选时间段</option>
                 </select>
-                <button class="btn btn-primary btn-sm" id="add-log-btn" data-i18n="meds.logs.add">添加变更日志</button>
+                <button type="button" class="btn btn-primary btn-sm" id="add-log-btn" data-i18n="meds.logs.add">添加变更日志</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="logs-batch-btn">批量管理</button>
               </div>
             </div>
             <div class="meds-filter-bar">
@@ -214,11 +280,23 @@
             </div>
             <p class="records-limit-hint" id="logs-limit-hint" hidden></p>
             <div class="logs-list" id="logs-list"></div>
+            <div class="logs-batch-bar" id="logs-batch-bar" hidden>
+              <label class="logs-batch-select-all">
+                <input type="checkbox" id="logs-batch-select-all" disabled>
+                <span data-i18n="meds.logs.batchSelectAll">全选</span>
+              </label>
+              <span class="logs-batch-count">
+                <span data-i18n="meds.logs.batchSelected">已选</span>
+                <strong id="logs-batch-count">0</strong>
+                <span data-i18n="meds.logs.batchSelectedUnit">条</span>
+              </span>
+              <button type="button" class="btn btn-danger btn-sm" id="logs-batch-delete" data-i18n="meds.logs.batchDelete">删除所选</button>
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="view" id="records-view" aria-labelledby="page-title">
+      <section class="view" id="records-view" aria-label="记录" data-i18n-aria="page.records">
         <div class="records-layout">
           <div class="card record-form-card">
             <div class="card-header">
@@ -227,6 +305,7 @@
                 <button type="button" class="form-tab active" data-form="mood" data-i18n="records.formTabs.mood">情绪</button>
                 <button type="button" class="form-tab" data-form="medication" data-i18n="records.formTabs.medication">服药</button>
                 <button type="button" class="form-tab" data-form="sleep" data-i18n="records.formTabs.sleep">睡眠</button>
+                <button type="button" class="form-tab" data-form="weight" data-i18n="records.formTabs.weight">体重</button>
                 <button type="button" class="form-tab" data-form="event" data-i18n="records.formTabs.event">事件</button>
               </div>
             </div>
@@ -249,7 +328,7 @@
                   <span class="form-label" data-i18n="records.moodForm.date">日期</span>
                   <input type="date" id="record-date-period" required>
                 </label>
-                <div class="form-field" style="margin-top: 12px;">
+                <div class="form-field u-mt-12">
                   <span class="form-label" data-i18n="records.moodForm.period">时段</span>
                   <div class="segmented-control" id="record-period-group">
                     <button type="button" class="segment-btn active" data-period="morning" data-i18n="settings.simpleMode.morning">早</button>
@@ -259,21 +338,21 @@
                 </div>
               </div>
               <div class="form-row two-col">
-                <label class="form-field">
-                  <span class="form-label"><span data-i18n="records.moodForm.value">情绪值</span> <output id="value-out">0</output></span>
+                <div class="form-field">
+                  <span class="form-label"><label for="record-value" data-i18n="records.moodForm.value">情绪值</label> <output id="value-out">0</output></span>
                   <input type="range" id="record-value" min="-10" max="10" step="1" value="0">
                   <span class="range-hint" data-i18n="records.moodForm.valueHint">负值偏抑郁，正值偏躁狂</span>
-                </label>
+                </div>
                 <label class="form-field checkbox-field">
                   <input type="checkbox" id="record-mixed">
                   <span data-i18n="records.moodForm.mixed">混合期（同时存在相反情绪）</span>
                 </label>
               </div>
               <div class="form-row" id="mixed-value-row" hidden>
-                <label class="form-field">
-                  <span class="form-label"><span data-i18n="records.moodForm.mixedValue">混合情绪值</span> <output id="mixed-value-out">0</output></span>
+                <div class="form-field">
+                  <span class="form-label"><label for="record-mixed-value" data-i18n="records.moodForm.mixedValue">混合情绪值</label> <output id="mixed-value-out">0</output></span>
                   <input type="range" id="record-mixed-value" min="-10" max="10" step="1" value="0">
-                </label>
+                </div>
               </div>
               <div class="form-row">
                 <label class="form-field">
@@ -305,13 +384,22 @@
                   <span class="form-label" data-i18n="records.medicationForm.date">日期</span>
                   <input type="date" id="medication-date-period" required>
                 </label>
-                <div class="form-field" style="margin-top: 12px;">
+                <div class="form-field u-mt-12">
                   <span class="form-label" data-i18n="records.medicationForm.period">时段</span>
                   <div class="segmented-control" id="medication-period-group">
                     <button type="button" class="segment-btn active" data-period="morning" data-i18n="settings.simpleMode.morning">早</button>
                     <button type="button" class="segment-btn" data-period="afternoon" data-i18n="settings.simpleMode.afternoon">中</button>
                     <button type="button" class="segment-btn" data-period="evening" data-i18n="settings.simpleMode.evening">晚</button>
                   </div>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-field">
+                  <div class="form-label-row">
+                    <span class="form-label" data-i18n="records.medicationForm.groups">摄入组</span>
+                    <button type="button" class="btn btn-sm btn-ghost" id="medication-group-save" data-i18n="records.medicationForm.groupSave">保存当前选择</button>
+                  </div>
+                  <div class="doses-groups" id="medication-groups"></div>
                 </div>
               </div>
               <div class="form-row">
@@ -376,6 +464,31 @@
                 <button type="submit" class="btn btn-primary" data-i18n="records.eventForm.save">保存事件</button>
               </div>
             </form>
+            <form id="weight-form" class="record-form" hidden>
+              <input type="hidden" id="weight-id">
+              <div class="form-row">
+                <label class="form-field">
+                  <span class="form-label" data-i18n="records.weightForm.time">时间</span>
+                  <input type="datetime-local" id="weight-time" required>
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="form-field">
+                  <span class="form-label" data-i18n="records.weightForm.value">体重（kg）</span>
+                  <input type="number" id="weight-value" min="20" max="300" step="0.1" required>
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="form-field">
+                  <span class="form-label" data-i18n="records.weightForm.note">备注</span>
+                  <textarea id="weight-note" rows="2" data-i18n-placeholder="records.moodForm.notePlaceholder" placeholder="记录当下的身体感受、睡眠、事件等"></textarea>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" id="weight-cancel" data-i18n="common.cancel">取消</button>
+                <button type="submit" class="btn btn-primary" data-i18n="records.weightForm.save">保存体重记录</button>
+              </div>
+            </form>
             <form id="sleep-form" class="record-form" hidden>
               <input type="hidden" id="sleep-id">
               <div class="form-row two-col">
@@ -399,11 +512,11 @@
                 </label>
               </div>
               <div class="form-row">
-                <label class="form-field">
-                  <span class="form-label"><span data-i18n="records.sleepForm.quality">睡眠质量</span> <output id="sleep-quality-out">3</output> / 5</span>
+                <div class="form-field">
+                  <span class="form-label"><label for="sleep-quality" data-i18n="records.sleepForm.quality">睡眠质量</label> <output id="sleep-quality-out">3</output> / 5</span>
                   <input type="range" id="sleep-quality" min="0" max="5" step="1" value="3">
                   <span class="range-hint" data-i18n="records.sleepForm.qualityHint">0 最差，5 最好</span>
-                </label>
+                </div>
               </div>
               <div class="form-row">
                 <div class="form-field">
@@ -427,6 +540,7 @@
           <div class="card memo-card">
             <div class="card-header">
               <h3 data-i18n="records.memo.title">备忘录</h3>
+              <button type="button" id="memo-insert-time" class="btn btn-sm btn-ghost" data-i18n="records.memo.insertTime">一键添加时间</button>
             </div>
             <div class="memo-body">
               <label for="memo-text"></label><textarea id="memo-text" data-i18n-placeholder="records.memo.placeholder" placeholder="在此记录任何想法..."></textarea>
@@ -448,6 +562,7 @@
                   <option value="all" data-i18n="records.history.type.all">全部类型</option>
                   <option value="mood" data-i18n="records.formTabs.mood">情绪</option>
                   <option value="medication" data-i18n="records.formTabs.medication">服药</option>
+                  <option value="weight" data-i18n="records.formTabs.weight">体重</option>
                   <option value="sleep" data-i18n="records.formTabs.sleep">睡眠</option>
                   <option value="event" data-i18n="records.formTabs.event">事件</option>
                 </select>
@@ -471,7 +586,7 @@
         </div>
       </section>
 
-      <section class="view" id="settings-view" aria-labelledby="page-title">
+      <section class="view" id="settings-view" aria-label="设置" data-i18n-aria="page.settings">
         <div class="card settings-search-card">
           <div class="card-header">
             <h3 data-i18n="settings.search.title">搜索设置</h3>
@@ -487,9 +602,11 @@
           </div>
           <div class="settings-actions">
               <label for="language-select"></label><select id="language-select" class="form-field">
+              <option value="system" data-i18n="settings.lang.system">跟随系统</option>
               <option value="zh-CN" data-i18n="settings.lang.zh-CN">中文（简体）</option>
               <option value="en-US" data-i18n="settings.lang.en-US">English</option>
             </select>
+            <p class="form-hint" data-i18n="settings.lang.systemHint">默认跟随系统语言；非中文系统环境下显示 English</p>
           </div>
         </div>
         <div class="card" data-settings-card="update">
@@ -541,13 +658,6 @@
               <small class="form-hint" data-i18n="settings.appearance.connectMoodDotsHint">开启后将在情绪记录点之间绘制连线；关闭时仅显示离散点，更真实地反映未记录时段的未知情绪。</small>
             </div>
             <div class="setting-group">
-              <label class="checkbox-field">
-                <input type="checkbox" id="sleep-overlay-mode">
-                <span data-i18n="settings.appearance.sleepOverlayMode">半透明覆盖式睡眠显示</span>
-              </label>
-              <small class="form-hint" data-i18n="settings.appearance.sleepOverlayModeHint">开启后睡眠记录显示为贯穿整个视图高度的半透明色块，质量显示在顶部。</small>
-            </div>
-            <div class="setting-group">
               <h4 data-i18n="settings.appearance.themeColors">界面主题</h4>
               <div class="color-row">
                 <label class="color-field">
@@ -589,7 +699,7 @@
               <div class="background-controls" id="background-image-control" hidden>
                 <input type="file" id="theme-background-image" accept="image/*">
                 <button type="button" class="btn btn-ghost btn-sm" id="theme-clear-background-image" data-i18n="common.clear">清除</button>
-                <label class="checkbox-field" style="margin-top: 0.5rem;">
+                <label class="checkbox-field u-mt-8">
                   <input type="checkbox" id="theme-background-image-auto-color">
                   <span data-i18n="settings.background.autoColor">根据背景图片自动取色</span>
                 </label>
@@ -624,7 +734,7 @@
             </div>
             <div class="setting-group">
               <h4 data-i18n="settings.appearance.customCss">自定义 CSS（高级）</h4>
-              <textarea id="custom-css-input" class="custom-css-input" rows="6" spellcheck="false" data-i18n-placeholder="settings.appearance.customCssPlaceholder"></textarea>
+              <label for="custom-css-input"></label><textarea id="custom-css-input" class="custom-css-input" rows="6" spellcheck="false" data-i18n-placeholder="settings.appearance.customCssPlaceholder"></textarea>
               <div class="settings-actions">
                 <button type="button" class="btn btn-primary" id="custom-css-save-btn" data-i18n="settings.appearance.customCssSave">保存并应用</button>
               </div>
@@ -685,8 +795,21 @@
             </div>
             <div class="setting-group">
               <h4 data-i18n="settings.display.recordLoadLimit">记录加载上限</h4>
-              <label for="records-load-limit"></label><input type="number" id="records-load-limit" min="100" max="1000" step="50" class="form-field" style="max-width: 120px">
+              <label for="records-load-limit"></label><input type="number" id="records-load-limit" min="100" max="1000" step="50" class="form-field u-max-w-120">
               <small class="form-hint" data-i18n="settings.display.recordLoadLimitHint">列表与图表单次最多加载的记录条数（100~1000）。记录较多时调低可避免卡顿，调高可查看更多历史记录</small>
+            </div>
+          </div>
+        </div>
+        <div class="card" data-settings-card="format">
+          <div class="card-header settings-card-header">
+            <h3 data-i18n="settings.format.title">格式</h3>
+          </div>
+          <div class="settings-section">
+            <div class="setting-group">
+              <h4 data-i18n="settings.format.timeFormat">时间格式</h4>
+              <label for="time-format-input"></label><input type="text" id="time-format-input" class="form-field u-max-w-260" spellcheck="false" data-i18n-placeholder="settings.format.timeFormatPlaceholder" placeholder="YYYY/MM/DD.HH:mm">
+              <small class="form-hint" id="time-format-preview"></small>
+              <small class="form-hint" data-i18n="settings.format.timeFormatHint">可用占位符：YYYY=年、MM=月、DD=日、HH=时（24 小时制）、mm=分、SS=秒，其余字符原样输出。示例：YYYY/MM/DD.HH:mm 显示为 2026/09/06.15:16；留空后失焦即恢复默认。该格式用于记录页备忘录的“一键添加时间”按钮</small>
             </div>
           </div>
         </div>
@@ -737,13 +860,23 @@
               <small class="form-hint" data-i18n="settings.meds.autoLogHint">开启后，到达药品设定的每日服药时间将自动按每次剂量生成服药记录并扣减库存</small>
             </div>
             <div class="setting-group">
-              <h4 data-i18n="settings.meds.bodyWeight">体重</h4>
-              <label class="form-field" for="body-weight-kg" style="max-width: 100px"><input type="number" id="body-weight-kg" min="20" max="300" step="0.5"></label>
-              <small class="form-hint" data-i18n="settings.meds.bodyWeightHint">用于按个体体重换算分布容积，使血药浓度曲线与治疗窗更准确（默认 70 kg）</small>
+              <label class="checkbox-field">
+                <input type="checkbox" id="ete-enabled">
+                <span data-i18n="settings.meds.ete">启动 ETE 提示</span>
+              </label>
+              <small class="form-hint" data-i18n="settings.meds.eteHint">记录服药时，如果当时药效已降到目标值的阈值比例以下，提示重新达到目标药效还需要多久。目标值按该药「固定每日服药时间」计划稳定后的每日平均药效计算</small>
+            </div>
+            <div class="setting-group">
+              <h4 data-i18n="settings.meds.eteThreshold">启动 ETE 触发阈值（目标值的百分比）</h4>
+              <label for="ete-threshold"></label><input type="number" id="ete-threshold" min="1" max="100" step="1" class="form-field u-max-w-100">
+              <small class="form-hint" data-i18n="settings.meds.eteThresholdHint">药效低于「目标 × 该百分比」时触发提示，默认 10%</small>
+            </div>
+            <div class="setting-group">
+              <small class="form-hint" id="body-weight-latest-hint" data-i18n="settings.meds.bodyWeightLatest"></small>
             </div>
             <div class="setting-group">
               <h4 data-i18n="settings.meds.depletionReminderDays">耗尽提醒提前天数</h4>
-              <label for="depletion-reminder-days"></label><input type="number" id="depletion-reminder-days" min="0" max="30" step="1" class="form-field" style="max-width: 100px">
+              <label for="depletion-reminder-days"></label><input type="number" id="depletion-reminder-days" min="0" max="30" step="1" class="form-field u-max-w-100">
               <small class="form-hint" data-i18n="settings.meds.depletionReminderDaysHint">在聚合视图中，药品耗尽点前多少天开始显示虚线预警提示</small>
             </div>
             <div class="setting-group" id="med-history-group">
@@ -781,14 +914,56 @@
             </div>
           </div>
         </div>
+        <div class="card" data-settings-card="encryption">
+          <div class="card-header settings-card-header">
+            <h3 data-i18n="settings.encryption.title">数据加密</h3>
+          </div>
+          <div class="settings-section">
+            <div class="setting-group">
+              <p id="encryption-status" class="form-hint"></p>
+              <p class="form-hint encryption-warning" data-i18n="settings.encryption.riskHint">加密后数据只能通过主密码解密，忘记密码将无法恢复任何数据。</p>
+              <div id="encryption-controls" class="settings-actions u-p-0">
+                <button type="button" class="btn btn-primary" id="encryption-enable-btn" hidden>
+                  <span data-i18n="settings.encryption.enable">启用数据加密</span>
+                </button>
+                <button type="button" class="btn btn-ghost" id="encryption-change-pwd-btn" hidden>
+                  <span data-i18n="settings.encryption.changePassword">修改密码</span>
+                </button>
+                <button type="button" class="btn btn-danger" id="encryption-disable-btn" hidden>
+                  <span data-i18n="settings.encryption.disable">关闭加密</span>
+                </button>
+              </div>
+            </div>
+            <div class="setting-group" id="encryption-biometric-group" hidden>
+              <label class="checkbox-field">
+                <input type="checkbox" id="encryption-biometric-enable">
+                <span data-i18n="settings.encryption.biometricEnable">启用生物认证解锁</span>
+              </label>
+              <small class="form-hint" data-i18n="settings.encryption.biometricHint">使用指纹 / 面容代替输入主密码。生物认证凭据保存在设备安全存储中，切换设备或清除应用数据后需重新录入。</small>
+            </div>
+            <div class="setting-group" id="encryption-autolock-group">
+              <div class="form-field u-max-w-220">
+                <label class="form-label" for="encryption-autolock-select" data-i18n="settings.encryption.autoLock">自动锁定时间</label>
+                <select id="encryption-autolock-select">
+                  <option value="0" data-i18n="settings.encryption.autoLockImmediate">立即</option>
+                  <option value="1" data-i18n="settings.encryption.autoLock1m">1 分钟</option>
+                  <option value="5" data-i18n="settings.encryption.autoLock5m">5 分钟</option>
+                  <option value="15" data-i18n="settings.encryption.autoLock15m">15 分钟</option>
+                  <option value="-1" data-i18n="settings.encryption.autoLockNever">永不</option>
+                </select>
+              </div>
+              <small class="form-hint" data-i18n="settings.encryption.autoLockHint">「立即」表示切到后台时立即锁定；其余选项表示无操作超过该时长后自动锁定。</small>
+            </div>
+          </div>
+        </div>
         <div class="card" data-settings-card="backup">
           <div class="card-header settings-card-header">
             <h3 data-i18n="settings.backup.title">数据备份</h3>
           </div>
           <div class="settings-actions">
-            <button class="btn btn-primary" id="export-backup-btn" data-i18n="settings.backup.export">导出备份</button>
-            <button class="btn btn-ghost" id="import-backup-btn" data-i18n="settings.backup.import">导入备份</button>
-            <button class="btn btn-ghost" id="export-md-btn" data-i18n="settings.mdexport.button">导出为 Markdown</button>
+            <button type="button" class="btn btn-primary" id="export-backup-btn" data-i18n="settings.backup.export">导出备份</button>
+            <button type="button" class="btn btn-ghost" id="import-backup-btn" data-i18n="settings.backup.import">导入备份</button>
+            <button type="button" class="btn btn-ghost" id="export-md-btn" data-i18n="settings.mdexport.button">导出为 Markdown</button>
             <input type="file" id="import-backup-input" accept=".json,application/json" hidden>
           </div>
           <div class="settings-section">
@@ -802,11 +977,11 @@
                 <span data-i18n="settings.backup.autoChooseFolder">选择备份文件夹</span>
               </button>
               <p id="autobackup-path" class="form-hint"></p>
-              <div class="form-field" style="max-width: 220px">
+              <div class="form-field u-max-w-220">
                 <label class="form-label" for="autobackup-max-count" data-i18n="settings.backup.autoMaxCount">备份数量上限</label>
                 <input type="number" id="autobackup-max-count" min="1" max="100" step="1">
               </div>
-              <div class="settings-actions" style="padding: 0">
+              <div class="settings-actions u-p-0">
                 <button type="button" class="btn btn-ghost btn-sm" id="autobackup-now-btn">
                   <span data-i18n="settings.backup.autoNow">立即备份</span>
                 </button>
@@ -863,7 +1038,7 @@
         </div>
       </section>
 
-      <section class="view" id="about-view" aria-labelledby="page-title">
+      <section class="view" id="about-view" aria-label="关于" data-i18n-aria="page.about">
         <div class="card about-card">
           <div class="about-hero">
             <img class="about-icon" src="JimBDHubIcon256.png" alt="JimBDHub">
@@ -912,7 +1087,7 @@
     </main>
   </div>
 
-  <div class="modal" id="med-modal" aria-hidden="true">
+  <div class="modal" id="med-modal" hidden>
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <h3 id="med-modal-title">新增药品</h3>
@@ -959,24 +1134,80 @@
               </select>
             </label>
           </div>
-          <div class="form-row two-col">
-            <label class="form-field"><span class="form-label" data-i18n="meds.form.remaining">当前剩余（总数）</span><input type="number" id="med-remaining" min="0" required></label>
+          <div class="form-row">
+            <div class="form-field">
+              <div class="form-label-row">
+                <span class="form-label" data-i18n="meds.form.remaining">当前剩余（总数，由板/瓶明细自动汇总）</span>
+                <label for="med-remaining"></label><input type="number" id="med-remaining" min="0" step="any" readonly tabindex="-1">
+              </div>
+              <small class="form-hint" data-i18n="meds.form.remainingHint">可直接在下方按板/瓶设置每处剩余，会自动求和。板/瓶数量由「盒数 × 每盒板/瓶数」决定。</small>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <div class="form-label-row board-edit-header">
+                <span class="form-label" data-i18n="meds.form.boardDetail">板/瓶剩余明细</span>
+                <div class="board-edit-tools">
+                  <button type="button" class="btn btn-sm" id="med-boards-fill-all" data-i18n="meds.form.boardFillAll">全部补满</button>
+                  <button type="button" class="btn btn-sm" id="med-boards-zero-all" data-i18n="meds.form.boardZeroAll">全部清零</button>
+                </div>
+              </div>
+              <div class="board-edit-wrap" id="med-boards-editor"></div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <div class="form-label-row">
+                <span class="form-label" data-i18n="meds.form.boxSerials">盒序列号（可选，手动输入）</span>
+              </div>
+              <div class="board-edit-wrap" id="med-box-serials-editor"></div>
+              <small class="form-hint" data-i18n="meds.form.boxSerialsHint">每盒一个序列号，仅支持手动输入，不提供条码扫描。盒数变化时会按序号保留已填写的序列号。</small>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <div class="form-label-row">
+                <span class="form-label" data-i18n="meds.form.boxStockTimes">盒入库时间（可选）</span>
+              </div>
+              <div class="board-edit-wrap" id="med-box-stock-times-editor"></div>
+              <small class="form-hint" data-i18n="meds.form.boxStockTimesHint">每盒一个入库时间。新增的盒会自动填入当前时间；此前已有的盒如未记录，请在此手动补填。</small>
+            </div>
           </div>
           <div class="form-row three-col pk-range-row">
-            <label class="form-field"><span class="form-label" data-i18n="meds.form.onsetHours">起效时间范围（小时）</span>
-              <div class="range-inputs"><input type="number" id="med-onset-min" min="0" step="0.01" required><span>~</span><input type="number" id="med-onset-max" min="0" step="0.01" required></div>
-            </label>
-            <label class="form-field"><span class="form-label" data-i18n="meds.form.peakHours">达峰时间范围（小时）</span>
-              <div class="range-inputs"><input type="number" id="med-peak-min" min="0" step="0.01" required><span>~</span><input type="number" id="med-peak-max" min="0" step="0.01" required></div>
-            </label>
-            <label class="form-field"><span class="form-label" data-i18n="meds.form.halfLifeHours">半衰期范围（小时）</span>
-              <div class="range-inputs"><input type="number" id="med-half-life-min" min="0.1" step="0.01" required><span>~</span><input type="number" id="med-half-life-max" min="0.1" step="0.01" required></div>
-            </label>
+            <div class="form-field">
+              <span class="form-label" id="med-onset-range-label" data-i18n="meds.form.onsetHours">起效时间范围（小时）</span>
+              <div class="range-inputs" role="group" aria-labelledby="med-onset-range-label">
+                <input type="number" id="med-onset-min" min="0" step="0.01" required data-i18n-aria="common.boundLower" aria-label="下限">
+                <span aria-hidden="true">~</span>
+                <input type="number" id="med-onset-max" min="0" step="0.01" required data-i18n-aria="common.boundUpper" aria-label="上限">
+              </div>
+            </div>
+            <div class="form-field">
+              <span class="form-label" id="med-peak-range-label" data-i18n="meds.form.peakHours">达峰时间范围（小时）</span>
+              <div class="range-inputs" role="group" aria-labelledby="med-peak-range-label">
+                <input type="number" id="med-peak-min" min="0" step="0.01" required data-i18n-aria="common.boundLower" aria-label="下限">
+                <span aria-hidden="true">~</span>
+                <input type="number" id="med-peak-max" min="0" step="0.01" required data-i18n-aria="common.boundUpper" aria-label="上限">
+              </div>
+            </div>
+            <div class="form-field">
+              <span class="form-label" id="med-half-life-range-label" data-i18n="meds.form.halfLifeHours">半衰期范围（小时）</span>
+              <div class="range-inputs" role="group" aria-labelledby="med-half-life-range-label">
+                <input type="number" id="med-half-life-min" min="0.1" step="0.01" required data-i18n-aria="common.boundLower" aria-label="下限">
+                <span aria-hidden="true">~</span>
+                <input type="number" id="med-half-life-max" min="0.1" step="0.01" required data-i18n-aria="common.boundUpper" aria-label="上限">
+              </div>
+            </div>
           </div>
           <div class="form-row two-col">
-            <label class="form-field"><span class="form-label" data-i18n="meds.form.therapeuticWindow">治疗窗（血药浓度范围，可留空）</span>
-              <div class="range-inputs"><input type="number" id="med-therapeutic-min" min="0" step="0.01" placeholder="下限"><span>~</span><input type="number" id="med-therapeutic-max" min="0" step="0.01" placeholder="上限"></div>
-            </label>
+            <div class="form-field">
+              <span class="form-label" id="med-therapeutic-range-label" data-i18n="meds.form.therapeuticWindow">治疗窗（血药浓度范围，可留空）</span>
+              <div class="range-inputs" role="group" aria-labelledby="med-therapeutic-range-label">
+                <label for="med-therapeutic-min"></label><input type="number" id="med-therapeutic-min" min="0" step="0.01" data-i18n-placeholder="common.boundLower" placeholder="下限">
+                <span aria-hidden="true">~</span>
+                <label for="med-therapeutic-max"></label><input type="number" id="med-therapeutic-max" min="0" step="0.01" data-i18n-placeholder="common.boundUpper" placeholder="上限">
+              </div>
+            </div>
             <label class="form-field"><span class="form-label" data-i18n="meds.form.therapeuticUnit">血药浓度单位</span>
               <select id="med-therapeutic-unit">
                 <option value="mg/L">mg/L</option>
@@ -1014,7 +1245,7 @@
     </div>
   </div>
 
-  <div class="modal" id="stock-modal" aria-hidden="true">
+  <div class="modal" id="stock-modal" hidden>
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <h3 data-i18n="meds.adjustTitle">调整库存</h3>
@@ -1024,6 +1255,12 @@
           <label class="form-field">
             <span class="form-label" data-i18n="meds.stock.delta">数量变化（正数增加，负数减少）</span>
             <input type="number" id="stock-delta" step="1" required>
+          </label>
+        </div>
+   <div class="form-row" id="stock-board-row" hidden>
+          <label class="form-field">
+            <span class="form-label" data-i18n="meds.stock.boardLabel">板/瓶来源（可选）</span>
+            <select id="stock-board"></select>
           </label>
         </div>
         <div class="form-row">
@@ -1040,7 +1277,7 @@
     </div>
   </div>
 
-  <div class="modal" id="log-modal" aria-hidden="true">
+  <div class="modal" id="log-modal" hidden>
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <h3 id="log-modal-title" data-i18n="meds.log.modalTitle">编辑变更日志</h3>
@@ -1078,7 +1315,44 @@
     </div>
   </div>
 
-  <div class="modal" id="contributors-modal" aria-hidden="true">
+  <div class="modal" id="board-detail-modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <h3 id="board-detail-title" data-i18n="meds.boardDetail.title">板/瓶剩余详情</h3>
+      <p class="form-hint" id="board-detail-sub"></p>
+      <div class="board-tree" id="board-detail-tree"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-primary" id="board-detail-close" data-i18n="common.close">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="med-group-modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <h3 data-i18n="records.medicationForm.groupNameTitle">保存摄入组</h3>
+      <form id="med-group-form">
+        <div class="form-row">
+          <label class="form-field">
+            <span class="form-label" data-i18n="records.medicationForm.groupName">名称</span>
+            <input type="text" id="med-group-name" data-i18n-placeholder="records.medicationForm.groupNamePlaceholder" placeholder="如：早间组合" required>
+          </label>
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <span class="form-label" data-i18n="records.medicationForm.groupItems">包含药品</span>
+            <div class="doses-groups-preview" id="med-group-preview"></div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="med-group-cancel" data-i18n="common.cancel">取消</button>
+          <button type="submit" class="btn btn-primary" data-i18n="common.save">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="contributors-modal" hidden>
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <h3 data-i18n="about.contributorsTitle">贡献者鸣谢单</h3>
@@ -1090,7 +1364,7 @@
     </div>
   </div>
 
-  <div class="modal" id="mdexport-modal" aria-hidden="true">
+  <div class="modal" id="mdexport-modal" hidden>
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <h3 data-i18n="settings.mdexport.title">导出为 Markdown</h3>
@@ -1107,7 +1381,54 @@
     </div>
   </div>
 
-  <div class="modal" id="app-dialog" aria-hidden="true">
+  <div class="modal" id="effect-med-modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-content effect-med-modal-content">
+      <h3 data-i18n="chart.effectMedModalTitle">选择药品</h3>
+      <div class="form-field">
+        <label class="form-label" for="effect-med-search" data-i18n="chart.effectMedSearch">搜索药品</label>
+        <input type="text" id="effect-med-search" data-i18n-placeholder="chart.effectMedSearchPlaceholder" placeholder="输入药品名称..." autocomplete="off">
+      </div>
+      <div class="effect-med-list" id="effect-med-list" role="listbox" aria-label="药品列表"></div>
+      <p class="form-hint effect-med-empty" id="effect-med-empty" hidden data-i18n="chart.effectMedEmpty">没有匹配的药品</p>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="effect-med-cancel" data-i18n="common.cancel">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="encrypt-dialog" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <h3 id="encrypt-dialog-title">设置主密码</h3>
+      <p class="dialog-message" id="encrypt-dialog-desc"></p>
+      <form id="encrypt-dialog-form">
+        <div class="form-field" id="encrypt-old-field">
+          <label class="form-label" for="encrypt-old-password" data-i18n="settings.encryption.oldPassword">当前密码</label>
+          <input type="password" id="encrypt-old-password" autocomplete="current-password">
+        </div>
+        <div class="form-field" id="encrypt-new-field">
+          <label class="form-label" for="encrypt-new-password" data-i18n="settings.encryption.newPassword">新密码</label>
+          <input type="password" id="encrypt-new-password" autocomplete="new-password">
+          <div class="password-strength" id="encrypt-strength" hidden>
+            <div class="password-strength-bar" id="encrypt-strength-bar"></div>
+            <span class="password-strength-label" id="encrypt-strength-label"></span>
+          </div>
+        </div>
+        <div class="form-field" id="encrypt-confirm-field">
+          <label class="form-label" for="encrypt-confirm-password" data-i18n="settings.encryption.confirmPassword">确认密码</label>
+          <input type="password" id="encrypt-confirm-password" autocomplete="new-password">
+        </div>
+        <p id="encrypt-dialog-error" class="form-hint encrypt-error" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="encrypt-dialog-cancel" data-i18n="common.cancel">取消</button>
+          <button type="submit" class="btn btn-primary" id="encrypt-dialog-ok" data-i18n="common.confirm">确定</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="app-dialog" hidden>
     <div class="modal-backdrop"></div>
     <div class="modal-content dialog-content">
       <p class="dialog-message" id="app-dialog-message"></p>

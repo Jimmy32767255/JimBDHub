@@ -37,6 +37,7 @@ function countStats() {
   return {
     mood: store.data.records.filter(r => r.type === 'mood').length,
     medication: store.data.records.filter(r => r.type === 'medication').length,
+    weight: store.data.records.filter(r => r.type === 'weight').length,
     sleep: store.data.sleeps.length,
     event: store.data.events.length
   };
@@ -56,6 +57,8 @@ function buildTimelineEntries() {
         .filter(Boolean)
         .join(', ');
       entries.push({ ts: r.timestamp, type: t('mdexport.medication'), detail: [doses, r.note].filter(Boolean).join('; ') });
+    } else if (r.type === 'weight') {
+      entries.push({ ts: r.timestamp, type: t('mdexport.weight', { v: r.value }), detail: r.note || '' });
     }
   });
   store.data.sleeps.forEach(s => {
@@ -127,7 +130,7 @@ function buildMarkdown(count) {
 
   lines.push(`## ${t('mdexport.section.records', { n: selected.length })}`);
   if (!selected.length) {
-    lines.push(t('mdexport.empty'));
+    lines.push(t('settings.mdexport.empty'));
   } else {
     lines.push(`| ${t('mdexport.col.time')} | ${t('mdexport.col.type')} | ${t('mdexport.col.detail')} |`);
     lines.push('|---|---|---|');
@@ -139,14 +142,14 @@ function buildMarkdown(count) {
 }
 
 function getTotal(stats = countStats()) {
-  return stats.mood + stats.medication + stats.sleep + stats.event;
+  return stats.mood + stats.medication + stats.weight + stats.sleep + stats.event;
 }
 
 function updateHint(stats) {
   if (!totalHintEl) return;
   const total = getTotal(stats);
   const count = Math.min(Math.max(1, Number(countInput.value) || total), total || 1);
-  totalHintEl.textContent = `${t('settings.mdexport.totalHint', { total, mood: stats.mood, medication: stats.medication, sleep: stats.sleep, event: stats.event })} ${t('settings.mdexport.selectedHint', { count })}`;
+  totalHintEl.textContent = `${t('settings.mdexport.totalHint', { total, mood: stats.mood, medication: stats.medication, weight: stats.weight, sleep: stats.sleep, event: stats.event })} ${t('settings.mdexport.selectedHint', { count })}`;
 }
 
 function openModal() {
@@ -155,13 +158,13 @@ function openModal() {
   const total = getTotal(stats);
   countInput.value = total || 1;
   updateHint(stats);
-  modal.setAttribute('aria-hidden', 'false');
+  modal.hidden = false;
   countInput.focus();
   countInput.select();
 }
 
 function closeModal() {
-  if (modal) modal.setAttribute('aria-hidden', 'true');
+  if (modal) modal.hidden = true;
 }
 
 async function onConfirm() {
@@ -189,13 +192,13 @@ export function initMdExport() {
   countInput?.addEventListener('input', () => updateHint(countStats()));
   modal?.querySelector('.modal-backdrop')?.addEventListener('click', closeModal);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal && modal.getAttribute('aria-hidden') === 'false') {
+    if (e.key === 'Escape' && modal && !modal.hidden) {
       closeModal();
     }
   });
   // 语言切换时若弹窗已打开，用新语言刷新提示文案
   subscribe(() => {
-    if (modal && modal.getAttribute('aria-hidden') === 'false') {
+    if (modal && !modal.hidden) {
       updateHint(countStats());
     }
   });
