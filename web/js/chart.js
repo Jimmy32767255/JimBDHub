@@ -1174,6 +1174,38 @@ export function computeMoodValueRange(records, options = {}) {
   return { min: Math.round(min * 100) / 100, max: Math.round(max * 100) / 100, step, ticks, auto: true };
 }
 
+// ===== 主图表网格自适应列数 =====
+// 依据可见主图表数量与容器宽度（px）计算列数：
+// - 窄屏（< 900px）固定 1 列；
+// - 横屏最大列数随宽度为 2 或 4，但不超过可见图表数量，保证一行内能放下全部图表时不被拆出空位；
+// - 若数量多于最大列数且不能整除，由 computeChartGridSpans 让末行跨列填满。
+export function computeChartGridColumns(visibleCount, containerWidth = 0) {
+  const count = Math.max(0, Math.floor(Number(visibleCount) || 0));
+  if (count <= 0) return 1;
+  const width = Number(containerWidth) || 0;
+  let maxCols = 1;
+  if (width >= 1700) maxCols = 4;
+  else if (width >= 900) maxCols = 2;
+  return Math.max(1, Math.min(maxCols, count));
+}
+
+// 计算网格中每个可见面板的跨列数：让最后一行剩余项也填满整行。
+// 返回与 visibleCount 等长的数组（第 i 项占几列）。
+export function computeChartGridSpans(visibleCount, columns) {
+  const count = Math.max(0, Math.floor(Number(visibleCount) || 0));
+  const cols = Math.max(1, Math.floor(Number(columns) || 1));
+  const spans = new Array(count).fill(1);
+  if (count === 0) return spans;
+  const rem = count % cols;
+  if (rem === 0) return spans;
+  const base = Math.floor(cols / rem);
+  const extra = cols % rem;
+  for (let i = 0; i < rem; i++) {
+    spans[count - rem + i] = base + (i < extra ? 1 : 0);
+  }
+  return spans;
+}
+
 // ===================== 情绪图 =====================
 export function renderMoodChart(records, container, tooltip, legendContainer, options = {}) {
   const { pxPerHour = PX_PER_HOUR, displayMinTime, displayMaxTime } = options;

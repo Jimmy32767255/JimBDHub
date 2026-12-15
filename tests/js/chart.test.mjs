@@ -253,6 +253,31 @@ export const tests = [
     }
   },
   {
+    name: 'computeChartGridColumns 按横屏宽度与可见数量决定列数且不产生空位',
+    fn() {
+      equal(chart.computeChartGridColumns(4, 700), 1);
+      equal(chart.computeChartGridColumns(1, 1200), 1);
+      equal(chart.computeChartGridColumns(2, 1200), 2);
+      equal(chart.computeChartGridColumns(3, 1200), 2);
+      equal(chart.computeChartGridColumns(4, 1200), 2);
+      equal(chart.computeChartGridColumns(3, 1800), 3);
+      equal(chart.computeChartGridColumns(4, 1800), 4);
+      equal(chart.computeChartGridColumns(0, 1800), 1);
+    }
+  },
+  {
+    name: 'computeChartGridSpans 末行不足时用跨列填满整行',
+    fn() {
+      deepEqual(chart.computeChartGridSpans(4, 2), [1, 1, 1, 1]);
+      deepEqual(chart.computeChartGridSpans(3, 2), [1, 1, 2]);
+      deepEqual(chart.computeChartGridSpans(3, 3), [1, 1, 1]);
+      deepEqual(chart.computeChartGridSpans(2, 4), [2, 2]);
+      deepEqual(chart.computeChartGridSpans(5, 4), [1, 1, 1, 1, 4]);
+      deepEqual(chart.computeChartGridSpans(6, 4), [1, 1, 1, 1, 2, 2]);
+      deepEqual(chart.computeChartGridSpans(0, 2), []);
+    }
+  },
+  {
     name: 'setChartSyncEnabled 与 registerChartWrap 幂等且不抛错',
     fn() {
       chart.setChartSyncEnabled(true);

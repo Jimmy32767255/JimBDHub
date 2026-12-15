@@ -1,5 +1,5 @@
 import { store, getMaxLoadedRecords, updateSamplingRate } from './store.js';
-import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, listEffectMedKeys, filterDosesByMed, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
+import { renderMoodChart, renderWeightChart, renderEffectChart, renderSleepChart, renderEventsChart, computeChartDisplayRange, registerChartWrap, setChartSyncEnabled, listEffectMedKeys, filterDosesByMed, computeChartGridColumns, computeChartGridSpans, MAX_MOOD_RANGE_MS, getEffectiveDoses, effectEndTime, EFFECT_VISIBLE_THRESHOLD } from './chart.js';
 import { initMeds, predictDepletion } from './meds.js';
 import { collectEteForChart } from './ete.js';
 import { initRecords } from './records.js';
@@ -471,6 +471,26 @@ function computeDepletionData() {
     .filter(Boolean);
 }
 
+// 让主图表网格按可见面板数量与容器宽度自适应：
+// 逐行铺满，末行不足时用跨列补齐，避免横屏下右侧留下空位。
+function updateChartGridLayout() {
+  const grid = document.getElementById('charts-grid');
+  if (!grid) return;
+  const keys = ['mood', 'weight', 'effect'];
+  const visibleKeys = keys.filter(key => chartViews[key].panel && !chartViews[key].panel.classList.contains('hidden'));
+  const width = Number(grid.clientWidth) || Number(window.innerWidth) || 0;
+  const cols = computeChartGridColumns(visibleKeys.length, width);
+  const spans = computeChartGridSpans(visibleKeys.length, cols);
+  grid.style.setProperty('--chart-cols', String(cols));
+  keys.forEach(key => {
+    if (chartViews[key].panel) chartViews[key].panel.style.gridColumn = '';
+  });
+  visibleKeys.forEach((key, idx) => {
+    const span = spans[idx] || 1;
+    if (span > 1) chartViews[key].panel.style.gridColumn = `span ${span}`;
+  });
+}
+
 function drawChart() {
   const records = store.getRecordsInRange('all');
   const sleeps = store.getSleepsInRange('all');
@@ -570,6 +590,7 @@ function drawChart() {
   chartViews.events.panel.classList.toggle('hidden', !showEvents);
   const stripsEl = document.getElementById('chart-strips');
   if (stripsEl) stripsEl.classList.toggle('hidden', !showSleep && !showEvents);
+  updateChartGridLayout();
 
   if (showMood) {
     renderMoodChart(pageData.records, chartViews.mood.svg, chartViews.mood.tooltip, chartViews.mood.legend, {

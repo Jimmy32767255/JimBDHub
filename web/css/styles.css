@@ -596,19 +596,13 @@ textarea::placeholder {
 #effect-chart,
 #sleep-chart,
 #events-chart { display: block; min-width: 100%; height: 100%; overflow: visible; }
-/* 多图表网格：根据屏幕空间自动排列（1 列 → 2×2 → 1×4），各面板尺寸统一，
-   保证每张图宽度一致，滚动/十字线同步才能按同一 scrollLeft 对齐 */
+/* 多图表网格：列数由 app.js 依据可见图表数与容器宽度动态写入 --chart-cols，
+   末行不足时由跨列（grid-column: span N）填满整行，避免右侧出现空位。 */
 .charts-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(var(--chart-cols, 1), minmax(0, 1fr));
   gap: 16px;
   padding: 16px;
-}
-@media (min-width: 900px) {
-  .charts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (min-width: 1700px) {
-  .charts-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .chart-panel { min-width: 0; min-height: 0; }
 .chart-panel.hidden { display: none; }
