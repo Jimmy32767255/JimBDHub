@@ -1535,7 +1535,7 @@ textarea::placeholder {
   margin: 0 16px 4px;
 }
 #logs-limit-hint {
-  margin: 0 16px 4px;
+  margin: 8px 16px;
 }
 .chart-limit-hint {
   margin: 0 20px 16px;
@@ -1713,8 +1713,10 @@ html.no-animations *::after {
 }
 .records-custom-range input[type="date"]:focus { border-color: var(--theme-accent); }
 #logs-custom-range {
-  margin-left: 16px;
-  margin-right: 16px;
+  margin: 4px 16px 8px;
+}
+#logs-custom-range[hidden] {
+  display: none;
 }
 .records-range-separator {
   color: var(--theme-text-muted);
